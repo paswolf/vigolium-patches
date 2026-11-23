@@ -1,7 +1,7 @@
-From 5c993abc31aa59d7bf647705265211b29c58d1dd Mon Sep 17 00:00:00 2001
+From e89983fab1868a5c8ef616bd925e619d84daf6e0 Mon Sep 17 00:00:00 2001
 From: Wolfram Huesken <woh@m18.io>
 Date: Thu, 15 Oct 2026 09:13:26 +0200
-Subject: [PATCH 04/14] fix(agent): operator artifact shapes, target-facing
+Subject: [PATCH 04/15] fix(agent): operator artifact shapes, target-facing
  bash progress, honest run labels
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
@@ -432,7 +432,7 @@ index cdb37f75..b8877b44 100644
 +	}
 +}
 diff --git a/pkg/cli/agent_session.go b/pkg/cli/agent_session.go
-index 5ec5ccc9..2c478276 100644
+index 8a17db18..1547a387 100644
 --- a/pkg/cli/agent_session.go
 +++ b/pkg/cli/agent_session.go
 @@ -184,6 +184,17 @@ func runAgentSession(cmd *cobra.Command, args []string) error {
@@ -452,8 +452,8 @@ index 5ec5ccc9..2c478276 100644
 +
  func showAgentSessionDetail(cmd *cobra.Command, ctx context.Context, repo *database.Repository, uuid string) error {
  	run, err := repo.GetAgenticScan(ctx, uuid)
- 	if err != nil {
-@@ -361,9 +372,16 @@ func showAgentSessionDetail(cmd *cobra.Command, ctx context.Context, repo *datab
+ 	if err != nil && runRefShape.MatchString(uuid) && !scanUUIDShape.MatchString(uuid) {
+@@ -376,9 +387,16 @@ func showAgentSessionDetail(cmd *cobra.Command, ctx context.Context, repo *datab
  		}
  	}
  
@@ -472,7 +472,7 @@ index 5ec5ccc9..2c478276 100644
  		fmt.Fprintf(os.Stderr, "    %s\n", run.ErrorMessage)
  	}
  
-@@ -467,7 +485,12 @@ func printChildRunDetail(child *database.AgenticScan, tailLines int) {
+@@ -482,7 +500,12 @@ func printChildRunDetail(child *database.AgenticScan, tailLines int) {
  
  	// Error
  	if child.ErrorMessage != "" {
@@ -875,5 +875,5 @@ index be6224f4..3ede7d16 100644
  // every reconstructed brief. The heavy detail (plan, notes, stop criteria)
  // lives in the durable scratchpad, so this stays short — the whole point of
 -- 
-2.56.0
+2.56.1
 

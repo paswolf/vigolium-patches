@@ -1,7 +1,7 @@
-From f73b091533542b6532cbcbfaf2a84d060880aff4 Mon Sep 17 00:00:00 2001
+From e8bc3d55fb6917657b589e7368044e3f15bb2e1d Mon Sep 17 00:00:00 2001
 From: Wolfram Huesken <woh@m18.io>
 Date: Fri, 16 Oct 2026 19:05:10 +0200
-Subject: [PATCH 09/14] chore(local): config diff/apply script, settings file,
+Subject: [PATCH 09/15] chore(local): config diff/apply script, settings file,
  ops scripts in one folder
 
 ---
@@ -673,5 +673,5 @@ index 00000000..5ce7156a
 +spidering.route_seeds="true"
 +scanning_strategy.scan_logs.status_retention_days="30"
 -- 
-2.56.0
+2.56.1
 

@@ -1,7 +1,7 @@
-From f640812ccb20a4288d09f8c5579a0b3aec8af1ad Mon Sep 17 00:00:00 2001
+From 47dc550b1580d7766a646084f85cc75ef1d55efd Mon Sep 17 00:00:00 2001
 From: Wolfram Huesken <woh@m18.io>
 Date: Tue, 13 Oct 2026 15:55:28 +0200
-Subject: [PATCH 01/14] fix(agent): apply agent.olium.max_turns to
+Subject: [PATCH 01/15] fix(agent): apply agent.olium.max_turns to
  non-autopilot engine runs
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
@@ -160,7 +160,7 @@ index 26fbf289..9e8391b4 100644
  		// Skills, when set, are rendered into the system prompt as an
  		// <available_skills> block by engine.New. The load_skill tool that
 
-base-commit: 1aa203d8407cb62d2ad17f0e1b99f9b049aa767c
+base-commit: 029a0c1d5bf55b2aba64e10fbade7709a09e47a3
 -- 
-2.56.0
+2.56.1
 

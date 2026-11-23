@@ -1,7 +1,7 @@
-From df8685c19406567817a5dcfc0f1ca909be8ba82f Mon Sep 17 00:00:00 2001
+From 0eb87d2790ed49b037ffbafb554320c7adba5161 Mon Sep 17 00:00:00 2001
 From: Wolfram Huesken <woh@m18.io>
 Date: Thu, 15 Oct 2026 09:15:24 +0200
-Subject: [PATCH 05/14] docs(agent): bootstrap blobs before testing on a fresh
+Subject: [PATCH 05/15] docs(agent): bootstrap blobs before testing on a fresh
  clone
 
 Rehearsing the patch bundle in a clean worktree at 82a92a92 showed the guide's
@@ -33,5 +33,5 @@ index d878249a..91125ee5 100644
  ```
  
 -- 
-2.56.0
+2.56.1
 

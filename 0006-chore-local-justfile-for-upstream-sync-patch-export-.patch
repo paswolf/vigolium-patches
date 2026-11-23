@@ -1,7 +1,7 @@
-From 2d1c67803f03b448434dcd5a49cd08a3449432cc Mon Sep 17 00:00:00 2001
+From efe6b2c4cfa63921e9a5476664eef84a968ea7e6 Mon Sep 17 00:00:00 2001
 From: Wolfram Huesken <woh@m18.io>
 Date: Fri, 16 Oct 2026 18:20:07 +0200
-Subject: [PATCH 06/14] chore(local): justfile for upstream sync, patch export
+Subject: [PATCH 06/15] chore(local): justfile for upstream sync, patch export
  and PR prep
 
 ---
@@ -164,5 +164,5 @@ index 00000000..ea70d916
 +pr-push name:
 +    git push -u {{fork}} {{name}}
 -- 
-2.56.0
+2.56.1
 

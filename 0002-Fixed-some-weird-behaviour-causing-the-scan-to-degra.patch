@@ -1,7 +1,7 @@
-From b8f6b66e373731177ff7384abc526d7c73663522 Mon Sep 17 00:00:00 2001
+From b17c71e4aed2a16ef358d723949d4d24193226c8 Mon Sep 17 00:00:00 2001
 From: Wolfram Huesken <woh@m18.io>
 Date: Wed, 14 Oct 2026 08:47:33 +0200
-Subject: [PATCH 02/14] Fixed some weird behaviour causing the scan to degrade
+Subject: [PATCH 02/15] Fixed some weird behaviour causing the scan to degrade
 
 ---
  docs/agentic-scan/autopilot.md                |  60 +++++
@@ -1230,10 +1230,10 @@ index 00000000..bac02228
 +	}
 +}
 diff --git a/pkg/cli/agent.go b/pkg/cli/agent.go
-index c9de6c3b..36afe7dd 100644
+index 6b3f4ebd..09db7ab3 100644
 --- a/pkg/cli/agent.go
 +++ b/pkg/cli/agent.go
-@@ -288,7 +288,10 @@ func runAgentQuery(cmd *cobra.Command, args []string) error {
+@@ -302,7 +302,10 @@ func runAgentQuery(cmd *cobra.Command, args []string) error {
  	// The query's own agentic_scans row, so `agent session`, `log ls` and
  	// `finding --agentic-scan` find it like any other agent run. A dry run
  	// renders a prompt only and records nothing.
@@ -1246,7 +1246,7 @@ index c9de6c3b..36afe7dd 100644
  	if !agentDryRun {
  		_, model := settings.Agent.BackendMeta()
 diff --git a/pkg/cli/agent_autopilot.go b/pkg/cli/agent_autopilot.go
-index 425405df..e0548b21 100644
+index bed7ae71..dfc2f53e 100644
 --- a/pkg/cli/agent_autopilot.go
 +++ b/pkg/cli/agent_autopilot.go
 @@ -422,7 +422,10 @@ func runAgentAutopilot(cmd *cobra.Command, args []string) (err error) {
@@ -1274,10 +1274,10 @@ index 425405df..e0548b21 100644
  		if gcsErr != nil {
  			return fmt.Errorf("failed to resolve gs:// source: %w", gcsErr)
 diff --git a/pkg/cli/agent_autopilot_olium.go b/pkg/cli/agent_autopilot_olium.go
-index 92bec1a4..874b24cc 100644
+index 0f4f1a06..24dcdff5 100644
 --- a/pkg/cli/agent_autopilot_olium.go
 +++ b/pkg/cli/agent_autopilot_olium.go
-@@ -112,7 +112,14 @@ func runAutopilotOlium(parentCtx context.Context, settings *config.Settings, rep
+@@ -120,7 +120,14 @@ func runAutopilotOlium(parentCtx context.Context, settings *config.Settings, rep
  		agent.CopySkillsToSessionDir(sessionDir)
  	}
  
@@ -1293,7 +1293,7 @@ index 92bec1a4..874b24cc 100644
  	outcome.ProjectUUID = projectUUID
  	if err := prepareAutopilotAuthFiles(ctx, settings, repo, projectUUID, autopilotTarget, autopilotAuthFiles, !autopilotDryRun); err != nil {
  		return err
-@@ -718,6 +725,9 @@ func runAutopilotOliumPipeline(
+@@ -779,6 +786,9 @@ func runAutopilotOliumPipeline(
  		MaxCommands:           autopilotMaxCommands,
  		TokenBudget:           autopilotTokenBudget,
  		MaxCostUSD:            autopilotMaxCostUSD,
@@ -1401,10 +1401,10 @@ index 5cd93e41..62ae0f0e 100644
  // writer scoped to project A cannot flip project B's finding by raw id or by a
  // finding_hash both projects share.
 diff --git a/pkg/database/repository_findings.go b/pkg/database/repository_findings.go
-index b601b2dd..ba9cce3b 100644
+index c2315ee5..d907822f 100644
 --- a/pkg/database/repository_findings.go
 +++ b/pkg/database/repository_findings.go
-@@ -535,6 +535,55 @@ func (r *Repository) UpdateFindingStatusByHash(ctx context.Context, projectUUID,
+@@ -560,6 +560,55 @@ func (r *Repository) UpdateFindingStatusByHash(ctx context.Context, projectUUID,
  	return rows, nil
  }
  
@@ -2146,5 +2146,5 @@ index 5bf29516..1bb07878 100644
  		Triage:                req.Triage,
  		SessionsDir:           h.settings.Agent.EffectiveSessionsDir(),
 -- 
-2.56.0
+2.56.1
 
