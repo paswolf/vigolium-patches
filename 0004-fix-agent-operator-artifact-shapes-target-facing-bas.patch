@@ -1,7 +1,7 @@
 From e89983fab1868a5c8ef616bd925e619d84daf6e0 Mon Sep 17 00:00:00 2001
 From: Wolfram Huesken <woh@m18.io>
 Date: Thu, 15 Oct 2026 09:13:26 +0200
-Subject: [PATCH 04/15] fix(agent): operator artifact shapes, target-facing
+Subject: [PATCH 04/17] fix(agent): operator artifact shapes, target-facing
  bash progress, honest run labels
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8

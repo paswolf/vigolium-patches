@@ -1,0 +1,256 @@
+From 6e65aa03d611fea6845b3b4e480858b58c8f2c71 Mon Sep 17 00:00:00 2001
+From: Wolfram Huesken <woh@m18.io>
+Date: Tue, 24 Nov 2026 16:54:49 +0100
+Subject: [PATCH 17/17] feat(agent): make history compaction budget
+ configurable
+
+- Expose agent.olium.max_history_bytes across olium, shared agent sessions, and CLI/server autopilot; forks inherit the budget.
+- Preserve the 400 KiB default for zero/unset values; allow positive thresholds and negative opt-out without changing max_tokens output semantics.
+- Document byte accounting, recent-history preservation, context headroom, and local configuration usage.
+---
+ CHANGELOG_PASWOLF.md                 |  1 +
+ docs/agentic-scan/olium-agent.md     | 32 ++++++++++++++++++++++++++--
+ internal/config/agent.go             |  1 +
+ internal/config/agent_test.go        |  2 +-
+ pkg/agent/autopilot_pipeline.go      |  1 +
+ pkg/agent/olium_adapter.go           |  1 +
+ pkg/cli/agent_autopilot_olium.go     |  1 +
+ pkg/cli/agent_olium.go               |  1 +
+ pkg/olium/autopilot/autopilot.go     |  6 ++++++
+ pkg/olium/runner.go                  |  7 ++++++
+ public/vigolium-configs.example.yaml | 10 +++++++++
+ scripts/vigolium-settings.env        |  6 ++++++
+ 12 files changed, 66 insertions(+), 3 deletions(-)
+
+diff --git a/CHANGELOG_PASWOLF.md b/CHANGELOG_PASWOLF.md
+index 094bd3e9..75c00306 100644
+--- a/CHANGELOG_PASWOLF.md
++++ b/CHANGELOG_PASWOLF.md
+@@ -13,6 +13,7 @@ Add a section when a tag is cut; keep entries in upstream's style (Added / Fixed
+ 
+ ### Added
+ 
++- `agent.olium.max_history_bytes` configures the conversation-text compaction threshold across interactive/headless olium, query/triage/swarm sessions and CLI/server autopilot. Zero/unset preserves 400 KiB (roughly 100k tokens); positive values replace it and negative values disable compaction. Forked sessions inherit it; `max_tokens` remains a separate per-response output budget.
+ - `agent.olium.section_max_turns` / `agent.olium.stall_turns` / `agent.olium.stall_rotations` tune the durable-autopilot section budgets (defaults 40 / 12 / 3) instead of pinning them to package constants.
+ - Autopilot grants a *stopped* run one report-only turn. When the stall guard stops a run, or the engine gives up on its own, and nothing was reported, the loop re-enters once with a reset context, a mission that points at the run transcript and requires the finding tool for everything verified, plus the `findings.json` / `dismissed.json` artifacts. The turn is exempt from the stall guard (recovering evidence by reading looks unproductive to it) and ends the run when it reaches its section limit. Opt out with `Options.NoFinalReportTurn`.
+ 
+diff --git a/docs/agentic-scan/olium-agent.md b/docs/agentic-scan/olium-agent.md
+index 48927ea9..4874e0d0 100644
+--- a/docs/agentic-scan/olium-agent.md
++++ b/docs/agentic-scan/olium-agent.md
+@@ -227,7 +227,8 @@ agent:
+     llm_api_key: ""                # supports ${ENV_VAR}; falls back to $ANTHROPIC_API_KEY / $OPENAI_API_KEY
+     reasoning_effort: medium       # minimal|low|medium|high|xhigh (codex)
+     system_prompt: ""              # empty = built-in olium prompt
+-    max_tokens: 1000000
++    max_tokens: 0                  # per-response output cap; 0 = provider default
++    max_history_bytes: 0           # 0 = 400 KiB compaction threshold; negative = disabled
+     temperature: 0.0
+     max_turns: 32
+     cache_size: 1024               # LRU; 0 disables
+@@ -238,7 +239,34 @@ agent:
+       model_id: gemma4:latest
+ ```
+ 
+-`DefaultOliumConfig()` (agent.go:291) ships these exact defaults so `vigolium config ls olium` shows every knob without requiring user yaml.
++`DefaultOliumConfig()` ships these defaults so `vigolium config ls olium` shows every knob without requiring user yaml.
++
++### Conversation history budget
++
++`agent.olium.max_history_bytes` controls when the in-process engine elides older
++tool results. It applies to interactive/headless olium, query/triage/swarm sessions
++(including forks), and both CLI and server/pipeline autopilot runs. Zero or an
++omitted value keeps the existing 409600-byte (400 KiB, roughly 100k-token)
++threshold; a positive value replaces it; a negative value disables compaction.
++The individual tool-result truncation/spill limits remain unchanged.
++
++For example, retain up to roughly 1 MiB of conversation text before compaction:
++
++```bash
++vigolium config set agent.olium.max_history_bytes 1048576
++```
++
++This is a **best-effort byte threshold**, not the model's context-token limit.
++Only message text and tool-result content are counted, not the system prompt,
++tool definitions, tool-call arguments or serialization overhead. The latest six
++assistant turns and their tool results are preserved even above the threshold.
++Leave room for these uncounted inputs and model reasoning/output; higher values
++retain more evidence but increase request cost and latency. Disabling compaction
++can let long runs exceed the provider's context window.
++
++`agent.olium.max_tokens` is independent: it limits per-response output on the
++Anthropic transports, and OpenAI-compatible providers ignore it. Raising it does
++not retain more conversation history.
+ 
+ Adjacent config blocks worth knowing:
+ 
+diff --git a/internal/config/agent.go b/internal/config/agent.go
+index 187abe00..74284e7e 100644
+--- a/internal/config/agent.go
++++ b/internal/config/agent.go
+@@ -69,6 +69,7 @@ type OliumConfig struct {
+ 	SystemPrompt        string               `yaml:"system_prompt"`         // empty = built-in olium prompt
+ 	CustomProvider      CustomProviderConfig `yaml:"custom_provider"`       // openai-compatible / anthropic-compatible knobs: base_url / model_id / api_key / extra_headers
+ 	MaxTokens           int                  `yaml:"max_tokens"`            // per-response output cap; 0 = provider default (64000 on Anthropic). Honored by the Anthropic transports only; a value above the model's cap is ignored rather than sent
++	MaxHistoryBytes     int                  `yaml:"max_history_bytes"`     // conversation text compaction threshold in bytes; 0 = engine default (400 KiB), negative disables compaction; not a model context-token limit
+ 	Temperature         float64              `yaml:"temperature"`           // accepted but ignored: current Claude models reject sampling params
+ 	MaxTurns            int                  `yaml:"max_turns"`             // default 32. Applies to short non-autopilot engine uses (swarm phases, source analysis, query). Autopilot ignores this and uses its own pkg/olium/autopilot.DefaultAutopilotMaxTurns (200); override autopilot via --max-commands or the API MaxCommands field.
+ 	CacheSize           int                  `yaml:"cache_size"`            // LRU entries; default 1024, 0 disables
+diff --git a/internal/config/agent_test.go b/internal/config/agent_test.go
+index 6ba00ed3..4a4d4bec 100644
+--- a/internal/config/agent_test.go
++++ b/internal/config/agent_test.go
+@@ -75,7 +75,7 @@ func TestDefaultAgentConfig_Olium(t *testing.T) {
+ 		"provider", "model", "oauth_cred_path", "oauth_token", "llm_api_key",
+ 		"google_cloud_project", "google_cloud_location",
+ 		"reasoning_effort", "system_prompt", "max_tokens", "temperature",
+-		"max_turns", "cache_size",
++		"max_history_bytes", "max_turns", "cache_size",
+ 		"section_max_turns", "stall_turns", "stall_rotations",
+ 	} {
+ 		if !oliumKeys[want] {
+diff --git a/pkg/agent/autopilot_pipeline.go b/pkg/agent/autopilot_pipeline.go
+index 809524b7..ecea64df 100644
+--- a/pkg/agent/autopilot_pipeline.go
++++ b/pkg/agent/autopilot_pipeline.go
+@@ -444,6 +444,7 @@ func (r *AutopilotPipelineRunner) RunAutonomous(ctx context.Context, cfg Autopil
+ 		Model:                model,
+ 		ReasoningEffort:      oliumCfg.ReasoningEffort,
+ 		MaxTokens:            oliumCfg.MaxTokens,
++		MaxHistoryBytes:      oliumCfg.MaxHistoryBytes,
+ 		Target:               cfg.TargetURL,
+ 		SourcePath:           cfg.SourcePath,
+ 		Focus:                cfg.Focus,
+diff --git a/pkg/agent/olium_adapter.go b/pkg/agent/olium_adapter.go
+index 9e8391b4..0586e87c 100644
+--- a/pkg/agent/olium_adapter.go
++++ b/pkg/agent/olium_adapter.go
+@@ -146,6 +146,7 @@ func buildOliumEngineWithSpec(cfg *config.OliumConfig, spec SessionSpec) (*oengi
+ 		Model:             model,
+ 		System:            system,
+ 		MaxTurns:          maxTurns,
++		MaxHistoryBytes:   cfg.MaxHistoryBytes,
+ 		EnablePromptCache: spec.EnablePromptCache,
+ 		// Skills, when set, are rendered into the system prompt as an
+ 		// <available_skills> block by engine.New. The load_skill tool that
+diff --git a/pkg/cli/agent_autopilot_olium.go b/pkg/cli/agent_autopilot_olium.go
+index 24dcdff5..49ec679f 100644
+--- a/pkg/cli/agent_autopilot_olium.go
++++ b/pkg/cli/agent_autopilot_olium.go
+@@ -328,6 +328,7 @@ func runAutopilotOlium(parentCtx context.Context, settings *config.Settings, rep
+ 		Model:           model,
+ 		ReasoningEffort: settings.Agent.Olium.ReasoningEffort,
+ 		MaxTokens:       settings.Agent.Olium.MaxTokens,
++		MaxHistoryBytes: settings.Agent.Olium.MaxHistoryBytes,
+ 		Target:          autopilotTarget,
+ 		SourcePath:      autopilotSource,
+ 		Focus:           autopilotFocus,
+diff --git a/pkg/cli/agent_olium.go b/pkg/cli/agent_olium.go
+index e78df550..b85452c0 100644
+--- a/pkg/cli/agent_olium.go
++++ b/pkg/cli/agent_olium.go
+@@ -99,6 +99,7 @@ func runAgentOlium(cmd *cobra.Command, args []string) error {
+ 		SystemPrompt:        firstNonEmptyString(oliumSystem, oliumCfg.SystemPrompt),
+ 		ReasoningEffort:     oliumCfg.ReasoningEffort,
+ 		MaxTokens:           oliumCfg.MaxTokens,
++		MaxHistoryBytes:     oliumCfg.MaxHistoryBytes,
+ 		Version:             getVersion(),
+ 		// openai-compatible — --base-url / --llm-api-key / --model fall back
+ 		// to custom_provider.* in YAML. ExtraHeaders has no CLI flag; set
+diff --git a/pkg/olium/autopilot/autopilot.go b/pkg/olium/autopilot/autopilot.go
+index 8b871f35..c26cb4a9 100644
+--- a/pkg/olium/autopilot/autopilot.go
++++ b/pkg/olium/autopilot/autopilot.go
+@@ -130,6 +130,11 @@ type Options struct {
+ 	// Mirrors agent.olium.max_tokens.
+ 	MaxTokens int
+ 
++	// MaxHistoryBytes sets the conversation text compaction threshold.
++	// Mirrors agent.olium.max_history_bytes: 0 = engine default (400 KiB),
++	// negative disables compaction.
++	MaxHistoryBytes int
++
+ 	// ReasoningEffort is the thinking/effort level forwarded on every
+ 	// request (low|medium|high|xhigh|max; "" = provider default). Autopilot
+ 	// builds its own engine.Config, so without this the configured
+@@ -803,6 +808,7 @@ func Run(ctx context.Context, opts Options) (*Result, error) {
+ 		MaxToolCalls:    opts.MaxToolCalls,
+ 		ReasoningEffort: opts.ReasoningEffort,
+ 		MaxTokens:       opts.MaxTokens,
++		MaxHistoryBytes: opts.MaxHistoryBytes,
+ 		SessionID:       cacheKey(opts),
+ 		// Autopilot runs many turns against a stable system prompt and
+ 		// tool list; prompt caching cuts the repeated prefix tokens by
+diff --git a/pkg/olium/runner.go b/pkg/olium/runner.go
+index 53b04692..1ec2bcf6 100644
+--- a/pkg/olium/runner.go
++++ b/pkg/olium/runner.go
+@@ -133,6 +133,11 @@ type Options struct {
+ 	// Mirrors agent.olium.max_tokens.
+ 	MaxTokens int
+ 
++	// MaxHistoryBytes sets the conversation text compaction threshold.
++	// Mirrors agent.olium.max_history_bytes: 0 = engine default (400 KiB),
++	// negative disables compaction.
++	MaxHistoryBytes int
++
+ 	// ReasoningEffort is forwarded on every provider request and shown in
+ 	// the TUI banner alongside the model id.
+ 	// Plumbed from agent.olium.reasoning_effort. Display-only today; the
+@@ -214,6 +219,7 @@ func RunTUI(opts Options) error {
+ 		System:          opts.SystemPrompt,
+ 		ReasoningEffort: opts.ReasoningEffort,
+ 		MaxTokens:       opts.MaxTokens,
++		MaxHistoryBytes: opts.MaxHistoryBytes,
+ 		SessionID:       engine.SessionCacheKey(opts.SessionDir),
+ 		Recorder:        newSessionRecorder(opts, providerName, resolvedModel),
+ 	})
+@@ -262,6 +268,7 @@ func buildHeadlessEngine(opts Options) (*engine.Engine, string, string, error) {
+ 		System:          opts.SystemPrompt,
+ 		ReasoningEffort: opts.ReasoningEffort,
+ 		MaxTokens:       opts.MaxTokens,
++		MaxHistoryBytes: opts.MaxHistoryBytes,
+ 		SessionID:       engine.SessionCacheKey(opts.SessionDir),
+ 		Recorder:        newSessionRecorder(opts, name, model),
+ 	}), name, model, nil
+diff --git a/public/vigolium-configs.example.yaml b/public/vigolium-configs.example.yaml
+index be2a86b0..8bf014d1 100644
+--- a/public/vigolium-configs.example.yaml
++++ b/public/vigolium-configs.example.yaml
+@@ -1648,6 +1648,16 @@ agent:
+     # Default: 0
+     max_tokens: 0
+ 
++    # Conversation text bytes before older tool results are elided.
++    # 0 = engine default, 409600 bytes (400 KiB, roughly 100k tokens).
++    # Negative disables compaction. Recent six assistant turns are kept,
++    # so this is a best-effort threshold, not a strict context-window cap.
++    # Excludes system prompt, tool definitions and tool-call arguments;
++    # leave headroom for those and model output when raising it.
++    # Independent of max_tokens (the per-response output budget).
++    # Default: 0
++    max_history_bytes: 0
++
+     # Sampling temperature. Accepted for backward compatibility and IGNORED:
+     # current Claude models reject sampling parameters outright.
+     # Default: 0.0
+diff --git a/scripts/vigolium-settings.env b/scripts/vigolium-settings.env
+index 3460017f..a8927277 100644
+--- a/scripts/vigolium-settings.env
++++ b/scripts/vigolium-settings.env
+@@ -22,6 +22,12 @@ agent.olium.max_turns="400"
+ # ignores it, so with the provider below this is effectively inert.
+ agent.olium.max_tokens="1000000"
+ 
++# History compaction is separate from max_tokens. Vanilla 0 = 409600 bytes
++# (400 KiB, roughly 100k tokens); negative disables it. For a larger-context
++# model, uncomment and size this with headroom for system/tools and output.
++# This is a best-effort text-byte threshold, not an exact context-token cap.
++# agent.olium.max_history_bytes="1048576"
++
+ # Vanilla 600. Deadline for a single model call. Ten minutes is not enough for a
+ # long turn with a large context, and a call that hits it dies mid-run.
+ agent.olium.call_timeout_sec="3600"
+-- 
+2.56.1
+

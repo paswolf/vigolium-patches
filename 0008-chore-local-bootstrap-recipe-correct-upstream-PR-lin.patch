@@ -1,7 +1,7 @@
 From 9bff416456048bfc5520e47d339f2d9b0e3061ab Mon Sep 17 00:00:00 2001
 From: Wolfram Huesken <woh@m18.io>
 Date: Fri, 16 Oct 2026 18:47:59 +0200
-Subject: [PATCH 08/15] chore(local): bootstrap recipe, correct upstream PR
+Subject: [PATCH 08/17] chore(local): bootstrap recipe, correct upstream PR
  link
 
 ---

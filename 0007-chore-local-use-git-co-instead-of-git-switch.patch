@@ -1,7 +1,7 @@
 From d891006bcc377b3a7b68d407101a3e6dca1bc05e Mon Sep 17 00:00:00 2001
 From: Wolfram Huesken <woh@m18.io>
 Date: Fri, 16 Oct 2026 18:39:11 +0200
-Subject: [PATCH 07/15] chore(local): use 'git co' instead of 'git switch'
+Subject: [PATCH 07/17] chore(local): use 'git co' instead of 'git switch'
 
 ---
  justfile | 6 +++---

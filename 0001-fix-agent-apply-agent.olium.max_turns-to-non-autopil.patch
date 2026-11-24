@@ -1,7 +1,7 @@
 From 47dc550b1580d7766a646084f85cc75ef1d55efd Mon Sep 17 00:00:00 2001
 From: Wolfram Huesken <woh@m18.io>
 Date: Tue, 13 Oct 2026 15:55:28 +0200
-Subject: [PATCH 01/15] fix(agent): apply agent.olium.max_turns to
+Subject: [PATCH 01/17] fix(agent): apply agent.olium.max_turns to
  non-autopilot engine runs
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
