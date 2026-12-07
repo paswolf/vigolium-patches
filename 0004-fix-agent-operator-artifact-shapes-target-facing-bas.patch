@@ -1,7 +1,7 @@
-From e89983fab1868a5c8ef616bd925e619d84daf6e0 Mon Sep 17 00:00:00 2001
+From 7bcc187f49f815dc2f1a7c29cd3802a72d01cd85 Mon Sep 17 00:00:00 2001
 From: Wolfram Huesken <woh@m18.io>
 Date: Thu, 15 Oct 2026 09:13:26 +0200
-Subject: [PATCH 04/17] fix(agent): operator artifact shapes, target-facing
+Subject: [PATCH 04/20] fix(agent): operator artifact shapes, target-facing
  bash progress, honest run labels
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
@@ -72,7 +72,7 @@ whether a newer release already has a fix" section.
  create mode 100644 pkg/olium/autopilot/progress_test.go
 
 diff --git a/docs/agentic-scan/autopilot.md b/docs/agentic-scan/autopilot.md
-index aed99d94..2271c1dd 100644
+index 340771c7..4511b572 100644
 --- a/docs/agentic-scan/autopilot.md
 +++ b/docs/agentic-scan/autopilot.md
 @@ -287,13 +287,18 @@ the target or record a result count:
@@ -517,10 +517,10 @@ index 00000000..627ed8fb
 +	}
 +}
 diff --git a/pkg/olium/autopilot/autopilot.go b/pkg/olium/autopilot/autopilot.go
-index 24143aa4..8b871f35 100644
+index 66d251af..ebcb4d6a 100644
 --- a/pkg/olium/autopilot/autopilot.go
 +++ b/pkg/olium/autopilot/autopilot.go
-@@ -1048,6 +1048,12 @@ func Run(ctx context.Context, opts Options) (*Result, error) {
+@@ -1052,6 +1052,12 @@ func Run(ctx context.Context, opts Options) (*Result, error) {
  		var runLoopErr error
  		var fatalResult *Result
  
@@ -533,7 +533,7 @@ index 24143aa4..8b871f35 100644
  		for ev := range events {
  			// Tool exec lifecycle is always echoed on the tool log; the
  			// per-turn usage line is gated on hadTextThisTurn below so we
-@@ -1066,8 +1072,18 @@ func Run(ctx context.Context, opts Options) (*Result, error) {
+@@ -1070,8 +1076,18 @@ func Run(ctx context.Context, opts Options) (*Result, error) {
  			// creates surface / mutates durable state / records a result counts
  			// as progress (resets the stall counter); every tool result feeds
  			// the recent-actions ring carried into the next section's brief.

@@ -1,7 +1,7 @@
-From a8a87452d0baaf5fcbe72f15185180297b182bd7 Mon Sep 17 00:00:00 2001
+From 05a67cc8d46004e5ad75282bd560abf6c8a68e24 Mon Sep 17 00:00:00 2001
 From: Wolfram Huesken <woh@m18.io>
 Date: Mon, 23 Nov 2026 15:03:30 +0100
-Subject: [PATCH 16/17] Added release creation for GitHub
+Subject: [PATCH 16/20] Added release creation for GitHub
 
 ---
  justfile | 124 +++++++++++++++++++++++++++++++++++++++++++++++++++++++

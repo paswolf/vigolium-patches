@@ -1,7 +1,7 @@
-From 0eb87d2790ed49b037ffbafb554320c7adba5161 Mon Sep 17 00:00:00 2001
+From 88937731528b20c2bb94d2f0107c895a61acfe3f Mon Sep 17 00:00:00 2001
 From: Wolfram Huesken <woh@m18.io>
 Date: Thu, 15 Oct 2026 09:15:24 +0200
-Subject: [PATCH 05/17] docs(agent): bootstrap blobs before testing on a fresh
+Subject: [PATCH 05/20] docs(agent): bootstrap blobs before testing on a fresh
  clone
 
 Rehearsing the patch bundle in a clean worktree at 82a92a92 showed the guide's

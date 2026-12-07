@@ -1,7 +1,7 @@
-From bae5c29ee83df2333bc2edb2479720ab2685b6d1 Mon Sep 17 00:00:00 2001
+From ced3df69eeb16f591ba539f5afcb18b6573f420d Mon Sep 17 00:00:00 2001
 From: Wolfram Huesken <woh@m18.io>
 Date: Mon, 23 Nov 2026 11:14:22 +0100
-Subject: [PATCH 15/17] Fixed patch drift
+Subject: [PATCH 15/20] Fixed patch drift
 
 ---
  scripts/apply-settings.sh     | 17 ++++++++++++++++-

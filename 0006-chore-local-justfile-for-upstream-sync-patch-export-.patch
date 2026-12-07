@@ -1,7 +1,7 @@
-From efe6b2c4cfa63921e9a5476664eef84a968ea7e6 Mon Sep 17 00:00:00 2001
+From 68e4b4b7f05ed7482e7a7ce1b15692510e4762c7 Mon Sep 17 00:00:00 2001
 From: Wolfram Huesken <woh@m18.io>
 Date: Fri, 16 Oct 2026 18:20:07 +0200
-Subject: [PATCH 06/17] chore(local): justfile for upstream sync, patch export
+Subject: [PATCH 06/20] chore(local): justfile for upstream sync, patch export
  and PR prep
 
 ---

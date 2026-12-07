@@ -1,7 +1,7 @@
-From b17c71e4aed2a16ef358d723949d4d24193226c8 Mon Sep 17 00:00:00 2001
+From 0fe9ad868477799268b2a30f6748b8fd676a8b1c Mon Sep 17 00:00:00 2001
 From: Wolfram Huesken <woh@m18.io>
 Date: Wed, 14 Oct 2026 08:47:33 +0200
-Subject: [PATCH 02/17] Fixed some weird behaviour causing the scan to degrade
+Subject: [PATCH 02/20] Fixed some weird behaviour causing the scan to degrade
 
 ---
  docs/agentic-scan/autopilot.md                |  60 +++++
@@ -34,7 +34,7 @@ Subject: [PATCH 02/17] Fixed some weird behaviour causing the scan to degrade
  create mode 100644 pkg/olium/autopilot/final_report_test.go
 
 diff --git a/docs/agentic-scan/autopilot.md b/docs/agentic-scan/autopilot.md
-index 00c2648e..aed99d94 100644
+index 14543f0e..340771c7 100644
 --- a/docs/agentic-scan/autopilot.md
 +++ b/docs/agentic-scan/autopilot.md
 @@ -242,6 +242,35 @@ The autopilot exits in one of four ways:
@@ -112,10 +112,10 @@ index 00c2648e..aed99d94 100644
  
  Every successful `report_finding` call writes a row via
 diff --git a/internal/config/agent.go b/internal/config/agent.go
-index aa4018d9..187abe00 100644
+index a25995dc..9cdb78e9 100644
 --- a/internal/config/agent.go
 +++ b/internal/config/agent.go
-@@ -91,6 +91,24 @@ type OliumConfig struct {
+@@ -97,6 +97,24 @@ type OliumConfig struct {
  	//     propose_candidate; only verified candidates become findings).
  	// Empty or any unrecognized value resolves to "legacy" via EffectiveAutopilotMode.
  	AutopilotMode string `yaml:"autopilot_mode"`
@@ -140,7 +140,7 @@ index aa4018d9..187abe00 100644
  }
  
  // Autopilot mode constants for OliumConfig.AutopilotMode. Exported so callers
-@@ -684,6 +702,13 @@ func DefaultOliumConfig() OliumConfig {
+@@ -717,6 +735,13 @@ func DefaultOliumConfig() OliumConfig {
  		CacheSize:       1024,
  		MaxConcurrent:   4,
  		CallTimeoutSec:  600, // 10 minutes per provider call
@@ -155,10 +155,10 @@ index aa4018d9..187abe00 100644
  			BaseURL: "http://localhost:11434/v1",
  			ModelID: "gemma4:latest",
 diff --git a/internal/config/agent_test.go b/internal/config/agent_test.go
-index 94c34a01..6ba00ed3 100644
+index cb75f3dd..e9ab73eb 100644
 --- a/internal/config/agent_test.go
 +++ b/internal/config/agent_test.go
-@@ -76,6 +76,7 @@ func TestDefaultAgentConfig_Olium(t *testing.T) {
+@@ -77,6 +77,7 @@ func TestDefaultAgentConfig_Olium(t *testing.T) {
  		"google_cloud_project", "google_cloud_location",
  		"reasoning_effort", "system_prompt", "max_tokens", "temperature",
  		"max_turns", "cache_size",
@@ -775,10 +775,10 @@ index a69c5704..f334273b 100644
  			return true
  		}
 diff --git a/pkg/agent/autopilot_pipeline.go b/pkg/agent/autopilot_pipeline.go
-index 86869b60..809524b7 100644
+index 69617b88..2f15ca1a 100644
 --- a/pkg/agent/autopilot_pipeline.go
 +++ b/pkg/agent/autopilot_pipeline.go
-@@ -64,6 +64,14 @@ type AutopilotPipelineConfig struct {
+@@ -65,6 +65,14 @@ type AutopilotPipelineConfig struct {
  	// Zero = no cap.
  	TokenBudget int64
  	MaxCostUSD  float64
@@ -793,7 +793,7 @@ index 86869b60..809524b7 100644
  	// SkipPreflight skips the provider ping (--no-preflight).
  	SkipPreflight bool
  
-@@ -447,6 +455,9 @@ func (r *AutopilotPipelineRunner) RunAutonomous(ctx context.Context, cfg Autopil
+@@ -453,6 +461,9 @@ func (r *AutopilotPipelineRunner) RunAutonomous(ctx context.Context, cfg Autopil
  		SessionDir:           cfg.SessionDir,
  		MaxToolCalls:         cfg.MaxCommands,
  		MaxTurns:             cfg.MaxCommands,
@@ -803,7 +803,7 @@ index 86869b60..809524b7 100644
  		TokenBudget:          cfg.TokenBudget,
  		MaxCostUSD:           cfg.MaxCostUSD,
  		Out:                  streamWriter,
-@@ -493,13 +504,6 @@ func (r *AutopilotPipelineRunner) RunAutonomous(ctx context.Context, cfg Autopil
+@@ -499,13 +510,6 @@ func (r *AutopilotPipelineRunner) RunAutonomous(ctx context.Context, cfg Autopil
  		}
  	}
  
@@ -817,7 +817,7 @@ index 86869b60..809524b7 100644
  	// Durable-autopilot verify-before-promote: in shadow/enforced mode, re-check
  	// each proposed candidate with a fresh-context skeptic verifier and promote
  	// only the confirmed ones into findings. No-op in legacy (the default), so
-@@ -547,6 +551,29 @@ func (r *AutopilotPipelineRunner) RunAutonomous(ctx context.Context, cfg Autopil
+@@ -553,6 +557,29 @@ func (r *AutopilotPipelineRunner) RunAutonomous(ctx context.Context, cfg Autopil
  		}
  	}
  
@@ -847,7 +847,7 @@ index 86869b60..809524b7 100644
  	emitProgress(&cfg, "autopilot", "autonomous session completed")
  	result.Duration = time.Since(start)
  	return result, nil
-@@ -1074,10 +1101,17 @@ func writeCommonSections(b *strings.Builder, cfg AutopilotPipelineConfig, ac *au
+@@ -1080,10 +1107,17 @@ func writeCommonSections(b *strings.Builder, cfg AutopilotPipelineConfig, ac *au
  			if cfg.ContextBundle.PreparedAuth.SessionConfig != "" {
  				fmt.Fprintf(b, "- Session config artifact: `%s`\n", cfg.ContextBundle.PreparedAuth.SessionConfig)
  			}
@@ -865,7 +865,7 @@ index 86869b60..809524b7 100644
  		b.WriteString("\n")
  	}
  
-@@ -1162,6 +1196,63 @@ func writeCommonSections(b *strings.Builder, cfg AutopilotPipelineConfig, ac *au
+@@ -1168,6 +1202,63 @@ func writeCommonSections(b *strings.Builder, cfg AutopilotPipelineConfig, ac *au
  	}
  }
  
@@ -1230,23 +1230,23 @@ index 00000000..bac02228
 +	}
 +}
 diff --git a/pkg/cli/agent.go b/pkg/cli/agent.go
-index 6b3f4ebd..09db7ab3 100644
+index 1acff9e6..dca0e8cc 100644
 --- a/pkg/cli/agent.go
 +++ b/pkg/cli/agent.go
-@@ -302,7 +302,10 @@ func runAgentQuery(cmd *cobra.Command, args []string) error {
- 	// The query's own agentic_scans row, so `agent session`, `log ls` and
- 	// `finding --agentic-scan` find it like any other agent run. A dry run
- 	// renders a prompt only and records nothing.
+@@ -286,7 +286,10 @@ func runAgentQuery(cmd *cobra.Command, args []string) error {
+ 	// Create session directory for agent artifacts. Created before engine.Run
+ 	// so we can tee the stream into {sessionDir}/runtime.log for `vigolium log`.
+ 	queryAgenticScanUUID := pinnedOrNewUUID(globalScanUUID)
 -	projectUUID, _ := resolveProjectUUID()
 +	projectUUID, projectErr := resolveProjectUUID()
 +	if projectErr != nil {
 +		return fmt.Errorf("cannot scope this run to a project: %w", projectErr)
 +	}
- 	startedAt := time.Now()
- 	if !agentDryRun {
- 		_, model := settings.Agent.BackendMeta()
+ 	// A pinned UUID that names an earlier run is refused before its session
+ 	// directory, runtime.log or row can be touched.
+ 	if !agentDryRun && globalScanUUID != "" {
 diff --git a/pkg/cli/agent_autopilot.go b/pkg/cli/agent_autopilot.go
-index bed7ae71..dfc2f53e 100644
+index 2ba86c9d..224b00e1 100644
 --- a/pkg/cli/agent_autopilot.go
 +++ b/pkg/cli/agent_autopilot.go
 @@ -422,7 +422,10 @@ func runAgentAutopilot(cmd *cobra.Command, args []string) (err error) {
@@ -1261,7 +1261,7 @@ index bed7ae71..dfc2f53e 100644
  		fmt.Fprintf(os.Stderr, "%s Importing live bridge traffic from %s ...\n",
  			terminal.InfoSymbol(), terminal.Cyan(validated))
  		res, ierr := importBurpTrafficToDB(context.Background(), repo, validated,
-@@ -521,7 +524,10 @@ func runAgentAutopilot(cmd *cobra.Command, args []string) (err error) {
+@@ -523,7 +526,10 @@ func runAgentAutopilot(cmd *cobra.Command, args []string) (err error) {
  		// Pass the active project so --project-uuid (or --project-name) can
  		// override the project component parsed from the gs:// URI, matching
  		// audit/swarm/scan behavior.
@@ -1274,10 +1274,10 @@ index bed7ae71..dfc2f53e 100644
  		if gcsErr != nil {
  			return fmt.Errorf("failed to resolve gs:// source: %w", gcsErr)
 diff --git a/pkg/cli/agent_autopilot_olium.go b/pkg/cli/agent_autopilot_olium.go
-index 0f4f1a06..24dcdff5 100644
+index 9cee155e..a753c06e 100644
 --- a/pkg/cli/agent_autopilot_olium.go
 +++ b/pkg/cli/agent_autopilot_olium.go
-@@ -120,7 +120,14 @@ func runAutopilotOlium(parentCtx context.Context, settings *config.Settings, rep
+@@ -125,7 +125,14 @@ func runAutopilotOlium(parentCtx context.Context, settings *config.Settings, rep
  		agent.CopySkillsToSessionDir(sessionDir)
  	}
  
@@ -1293,7 +1293,7 @@ index 0f4f1a06..24dcdff5 100644
  	outcome.ProjectUUID = projectUUID
  	if err := prepareAutopilotAuthFiles(ctx, settings, repo, projectUUID, autopilotTarget, autopilotAuthFiles, !autopilotDryRun); err != nil {
  		return err
-@@ -779,6 +786,9 @@ func runAutopilotOliumPipeline(
+@@ -784,6 +791,9 @@ func runAutopilotOliumPipeline(
  		MaxCommands:           autopilotMaxCommands,
  		TokenBudget:           autopilotTokenBudget,
  		MaxCostUSD:            autopilotMaxCostUSD,
@@ -1461,10 +1461,10 @@ index c2315ee5..d907822f 100644
  func IsValidFindingSeverity(s string) bool {
  	switch s {
 diff --git a/pkg/olium/autopilot/autopilot.go b/pkg/olium/autopilot/autopilot.go
-index 500e3ae8..24143aa4 100644
+index f212fa7f..66d251af 100644
 --- a/pkg/olium/autopilot/autopilot.go
 +++ b/pkg/olium/autopilot/autopilot.go
-@@ -283,6 +283,36 @@ type Options struct {
+@@ -284,6 +284,36 @@ type Options struct {
  	// 0 falls back to defaultPostHaltGapThreshold (5).
  	PostHaltGapThreshold int
  
@@ -1501,7 +1501,7 @@ index 500e3ae8..24143aa4 100644
  	// CoverageProbe is the probe used to verify coverage after halt. The
  	// pipeline runner builds one from the autopilot's Repo + ProjectUUID +
  	// Target; direct CLI callers can leave it nil to disable post-halt
-@@ -927,6 +957,44 @@ func Run(ctx context.Context, opts Options) (*Result, error) {
+@@ -931,6 +961,44 @@ func Run(ctx context.Context, opts Options) (*Result, error) {
  	stalled := false
  	nextPrompt := initial
  
@@ -1546,7 +1546,7 @@ index 500e3ae8..24143aa4 100644
  	// --- Durable-autopilot section-rotation state (non-legacy modes only) ---
  	// Every variable here is inert in legacy: rotationEnabled is false, so
  	// runIteration never touches them and the outer loop's handoff branch is
-@@ -944,7 +1012,10 @@ func Run(ctx context.Context, opts Options) (*Result, error) {
+@@ -948,7 +1016,10 @@ func Run(ctx context.Context, opts Options) (*Result, error) {
  	var rotationReason string
  	if rotationEnabled {
  		controller = NewSectionController(opts.SessionDir, opts.Repo, opts.ProjectUUID, opts.AgenticScanUUID,
@@ -1558,7 +1558,7 @@ index 500e3ae8..24143aa4 100644
  		missionBrief = buildRotationMission(opts)
  		firstTask := scratch.NextOpenTask()
  		if firstTask == "" {
-@@ -1098,17 +1169,25 @@ func Run(ctx context.Context, opts Options) (*Result, error) {
+@@ -1102,17 +1173,25 @@ func Run(ctx context.Context, opts Options) (*Result, error) {
  				// halt/budget already cancelled this turn.
  				if rotationEnabled && controller != nil && !pendingRotation && iterCtx.Err() == nil {
  					if rotate, reason := controller.ShouldRotate(sectionTurns, sectionIn+sectionOut, progressedThisWindow); rotate {
@@ -1592,7 +1592,7 @@ index 500e3ae8..24143aa4 100644
  							pendingRotation = true
  							rotationReason = reason
  							_, _ = fmt.Fprintf(opts.ToolLog, "[autopilot] section %d rotating (%s, turns=%d) — rebuilding context\n",
-@@ -1248,11 +1327,23 @@ func Run(ctx context.Context, opts Options) (*Result, error) {
+@@ -1252,11 +1331,23 @@ func Run(ctx context.Context, opts Options) (*Result, error) {
  			// Engine stopped on its own (e.g. NudgeOnEmptyToolCalls exhausted)
  			// without a halt signal. Treat as natural completion; no
  			// verification re-entry because there's no model-driven halt to
@@ -1617,7 +1617,7 @@ index 500e3ae8..24143aa4 100644
  			break
  		}
  
-@@ -1355,6 +1446,54 @@ func (r *Result) Diagnosis() string {
+@@ -1359,6 +1450,54 @@ func (r *Result) Diagnosis() string {
  	return ""
  }
  
@@ -2132,10 +2132,10 @@ index d6d7deab..9fd35060 100644
 +	}
 +}
 diff --git a/pkg/server/handlers_agent_autopilot.go b/pkg/server/handlers_agent_autopilot.go
-index 5bf29516..1bb07878 100644
+index 91ed810e..df6ed915 100644
 --- a/pkg/server/handlers_agent_autopilot.go
 +++ b/pkg/server/handlers_agent_autopilot.go
-@@ -287,6 +287,9 @@ func (h *Handlers) buildAutopilotPipelineConfig(req AgentAutopilotRequest, proje
+@@ -301,6 +301,9 @@ func (h *Handlers) buildAutopilotPipelineConfig(req AgentAutopilotRequest, proje
  		Focus:                 req.Focus,
  		AgentName:             h.effectiveAgentName(req.Agent),
  		MaxCommands:           maxCmds,

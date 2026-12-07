@@ -1,7 +1,7 @@
-From e31df688e23061545ab4a11ad8e5b26b6b76eaec Mon Sep 17 00:00:00 2001
+From 0434f1240b1e85b8a48da6d442c8f2870d40b2f6 Mon Sep 17 00:00:00 2001
 From: Wolfram Huesken <woh@m18.io>
 Date: Wed, 14 Oct 2026 11:17:31 +0200
-Subject: [PATCH 03/17] test(agent): lock the pipeline fixes and document
+Subject: [PATCH 03/20] test(agent): lock the pipeline fixes and document
  reapplying them
 
 ---

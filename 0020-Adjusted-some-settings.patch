@@ -1,0 +1,27 @@
+From 7caf315fc8b0979f561c2f8bc617a67f8abea5a8 Mon Sep 17 00:00:00 2001
+From: Wolfram Huesken <woh@m18.io>
+Date: Wed, 25 Nov 2026 23:23:15 +0100
+Subject: [PATCH 20/20] Adjusted some settings
+
+---
+ scripts/vigolium-settings.env | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/scripts/vigolium-settings.env b/scripts/vigolium-settings.env
+index 702199f7..e1c6a677 100644
+--- a/scripts/vigolium-settings.env
++++ b/scripts/vigolium-settings.env
+@@ -52,8 +52,8 @@ agent.olium.autopilot_mode="shadow"
+ # ─── model provider ─────────────────────────────────────────────────────────
+ # Any OpenAI-compatible endpoint; the vanilla default is a local ollama
+ # (http://localhost:11434/v1, gemma4:latest). api_key is NOT here — see header.
+-agent.olium.custom_provider.base_url="https://api.fireworks.ai/inference/v1"
+-agent.olium.custom_provider.model_id="accounts/fireworks/models/deepseek-v4p1-flash"
++agent.olium.custom_provider.base_url="http://127.0.0.1:8080/v1"
++agent.olium.custom_provider.model_id="unsloth/Inkling-2-Mini-GGUF"
+ 
+ # ─── what the agent keeps in context ────────────────────────────────────────
+ # Vanilla defaults, straight from the code: 50 findings, 100 endpoints, 20
+-- 
+2.56.1
+
