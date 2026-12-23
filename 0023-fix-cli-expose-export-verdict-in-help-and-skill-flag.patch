@@ -1,0 +1,41 @@
+From 93ddb79adc9c4147b3a3271873efff27130651aa Mon Sep 17 00:00:00 2001
+From: Wolfram Huesken <woh@m18.io>
+Date: Wed, 23 Dec 2026 12:46:27 +0100
+Subject: [PATCH 23/23] fix(cli): expose export --verdict in help and skill
+ flags
+
+- Add --verdict to the export Filter flag group so it no longer falls into Other.
+- Regenerate the embedded flags reference (make skill-flags).
+---
+ pkg/cli/usage.go                                             | 2 +-
+ public/skills/vigolium-scanner/references/flags.generated.md | 1 +
+ 2 files changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/pkg/cli/usage.go b/pkg/cli/usage.go
+index e5fdbbd2..c0c14928 100644
+--- a/pkg/cli/usage.go
++++ b/pkg/cli/usage.go
+@@ -410,7 +410,7 @@ var serverFlagGroups = []flagGroup{
+ // exportFlagGroups categorizes `vigolium export`.
+ var exportFlagGroups = []flagGroup{
+ 	{"Output Format", []string{"format", "output", "omit-response", "no-url-dedup"}},
+-	{"Filter", []string{"search", "exclude", "severity", "scan-uuid", "only", "limit", "all-projects", "from", "to"}},
++	{"Filter", []string{"search", "exclude", "severity", "verdict", "scan-uuid", "only", "limit", "all-projects", "from", "to"}},
+ 	{"Report Metadata", []string{"report-title", "report-target", "report-duration", "report-generated-at", "report-url", "max-body-bytes", "pdf-timeout", "no-redact"}},
+ 	{"Data Source", []string{"db", "stateless", "glob-db", "glob-strict"}},
+ }
+diff --git a/public/skills/vigolium-scanner/references/flags.generated.md b/public/skills/vigolium-scanner/references/flags.generated.md
+index 3fc1f834..02680274 100644
+--- a/public/skills/vigolium-scanner/references/flags.generated.md
++++ b/public/skills/vigolium-scanner/references/flags.generated.md
+@@ -1067,6 +1067,7 @@ Export database tables and module registry
+ | `--severity` | - | string | - | Filter findings by severity (comma-separated: critical,high,medium,low,info) |
+ | `--stateless` | `-S` | bool | `false` | Read from --db (a standalone .sqlite or .jsonl export) instead of your project DB; never writes to it |
+ | `--to` | - | string | - | Only rows recorded (records by sent_at, findings by found_at, scans by created_at, OAST by interacted_at) at or before this time — 2d, 12h, 30m, today, yesterday, 2026-08-05, "2026-08-05 14:30", or RFC3339; a time without a zone is local, results print in UTC; a bare date covers the whole day (alias: --until) |
++| `--verdict` | - | string | - | Filter findings by lifecycle verdict (comma-separated: draft,triaged,confirmed,false_positive,accepted_risk,fixed) |
+ 
+ ## vigolium extensions
+ 
+-- 
+2.98.0
+

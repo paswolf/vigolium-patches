@@ -1,0 +1,1039 @@
+From 898e46e7d35921c36b4e5e4ef9f64ca4f54b3366 Mon Sep 17 00:00:00 2001
+From: Wolfram Huesken <woh@m18.io>
+Date: Wed, 23 Dec 2026 12:38:30 +0100
+Subject: [PATCH 21/23] Added an integration with the verification script
+
+---
+ CHANGELOG_PASWOLF.md               |   2 +-
+ docs/output-and-reporting.md       |   1 +
+ pkg/cli/command_tree_hooks_test.go |   2 +-
+ pkg/cli/enum_flags.go              |   1 +
+ pkg/cli/enum_flags_test.go         |   1 +
+ pkg/cli/export.go                  |  31 ++-
+ pkg/cli/export_bundle.go           |   2 +
+ pkg/cli/export_types_test.go       |  40 +++
+ pkg/cli/fsexport.go                |   3 +
+ pkg/cli/fsexport_test.go           |  33 +++
+ scripts/README.md                  |  22 +-
+ scripts/check-findings.fish        | 261 ------------------
+ scripts/check-findings.sh          | 423 +++++++++++++++++++++++++++++
+ 13 files changed, 547 insertions(+), 275 deletions(-)
+ delete mode 100755 scripts/check-findings.fish
+ create mode 100755 scripts/check-findings.sh
+
+diff --git a/CHANGELOG_PASWOLF.md b/CHANGELOG_PASWOLF.md
+index 75c00306..65e82325 100644
+--- a/CHANGELOG_PASWOLF.md
++++ b/CHANGELOG_PASWOLF.md
+@@ -33,5 +33,5 @@ Add a section when a tag is cut; keep entries in upstream's style (Added / Fixed
+ ### Local workflow (not upstream-bound)
+ 
+ - `justfile` — upstream sync, stack rebase, tagging, patch-series export/verify, PR prep.
+-- `scripts/apply-settings.sh` + `scripts/vigolium-settings.env` — reproduce and diff the scan configuration; `scripts/check-findings.fish` — independent re-checks of existing findings; see `scripts/README.md`.
++- `scripts/apply-settings.sh` + `scripts/vigolium-settings.env` — reproduce and diff the scan configuration; `scripts/check-findings.sh` — independent re-checks of existing findings; see `scripts/README.md`.
+ - `UPGRADE_PASWOLF.md` — the update procedure. `docs/development/local-agent-pipeline-patches.md` — per-patch rationale and the invariants a rebase must preserve.
+diff --git a/docs/output-and-reporting.md b/docs/output-and-reporting.md
+index 0e90ab5a..3fe092e9 100644
+--- a/docs/output-and-reporting.md
++++ b/docs/output-and-reporting.md
+@@ -226,6 +226,7 @@ vigolium export --format fs -o project-export
+ ```bash
+ vigolium export --only findings,http --format jsonl -o export.jsonl
+ vigolium export --format html --severity high,critical -o report.html
++vigolium export --format html --verdict confirmed,triaged -o report.html
+ vigolium export --format bundle --scan-uuid <agentic-scan-uuid> \
+   -o results.tar.gz
+ ```
+diff --git a/pkg/cli/command_tree_hooks_test.go b/pkg/cli/command_tree_hooks_test.go
+index ce7d444b..8f3aa1f3 100644
+--- a/pkg/cli/command_tree_hooks_test.go
++++ b/pkg/cli/command_tree_hooks_test.go
+@@ -143,7 +143,7 @@ func TestEnumFlagsRejectUnknownValues(t *testing.T) {
+ // declares it.
+ var requiredEnumFlags = []string{
+ 	"finding --severity", "finding --sort", "traffic --sort", "db list --severity", "db list --sort",
+-	"db export --severity", "db clean --severity", "export --severity", "import --severity",
++	"db export --severity", "db clean --severity", "export --severity", "export --verdict", "import --severity",
+ 	"replay --sort", "module --type", "module ls --type", "fuzz --mode",
+ 	"agent query --provider", "agent autopilot --provider",
+ }
+diff --git a/pkg/cli/enum_flags.go b/pkg/cli/enum_flags.go
+index 6393650e..e62cfe38 100644
+--- a/pkg/cli/enum_flags.go
++++ b/pkg/cli/enum_flags.go
+@@ -30,6 +30,7 @@ var closedValueFlags = []closedValueFlag{
+ 	{"db export", "severity", severityValues, []enumOpt{enumAllowEmpty(), enumCommaList(), enumCaseSensitive()}},
+ 	{"db clean", "severity", severityValues, []enumOpt{enumAllowEmpty(), enumCommaList(), enumCaseSensitive()}},
+ 	{"export", "severity", severityValues, []enumOpt{enumAllowEmpty(), enumCommaList(), enumCaseSensitive()}},
++	{"export", "verdict", func() []string { return database.FindingStatuses }, []enumOpt{enumAllowEmpty(), enumCommaList()}},
+ 	{"import", "severity", severityValues, []enumOpt{enumAllowEmpty(), enumCommaList(), enumCaseSensitive()}},
+ 
+ 	{"finding", "sort", func() []string { return database.FindingSortKeys }, []enumOpt{enumAllowEmpty()}},
+diff --git a/pkg/cli/enum_flags_test.go b/pkg/cli/enum_flags_test.go
+index 5b36e9bd..e991a984 100644
+--- a/pkg/cli/enum_flags_test.go
++++ b/pkg/cli/enum_flags_test.go
+@@ -28,6 +28,7 @@ func TestSelectorTyposAreUsageErrors(t *testing.T) {
+ 		"agent query --provider":     {"agent", "query", "hi", "--provider", "bogus", "-j"},
+ 		"fuzz --mode":                {"fuzz", srv.URL + "/FUZZ", "-p", "a", "--mode", "bogus", "-j"},
+ 		"finding --severity in list": {"finding", "--severity", "high,bogus", "-j"},
++		"export --verdict":           {"export", "--verdict", "bogus", "-j"},
+ 	} {
+ 		code, out, errOut := st.run(t, args...)
+ 		if code != 2 || !strings.Contains(out, `"usage_error"`) {
+diff --git a/pkg/cli/export.go b/pkg/cli/export.go
+index 0af1adcd..277d8cca 100644
+--- a/pkg/cli/export.go
++++ b/pkg/cli/export.go
+@@ -28,6 +28,7 @@ var (
+ 	topExportExclude      []string
+ 	topExportOmitResponse bool
+ 	topExportSearch       string
++	topExportVerdict      string
+ 	topExportLimit        int
+ 	topExportTitle        string
+ 	topExportSeverity     string
+@@ -99,6 +100,8 @@ func init() {
+ 		"URL for the \"Raw Report URL\" button in HTML reports (overrides VIGOLIUM_REPORT_SHARED_URL)")
+ 	exportCmd.Flags().StringVar(&topExportSeverity, "severity", "",
+ 		"Filter findings by severity (comma-separated: critical,high,medium,low,info)")
++	exportCmd.Flags().StringVar(&topExportVerdict, "verdict", "",
++		"Filter findings by lifecycle verdict (comma-separated: "+strings.Join(database.FindingStatuses, ",")+")")
+ 	registerTimeRangeFlags(exportCmd, &topExportFrom, &topExportTo, "rows recorded (records by sent_at, findings by found_at, scans by created_at, OAST by interacted_at)")
+ 	exportCmd.Flags().BoolVar(&topExportAllProjects, "all-projects", false,
+ 		"Export every project in the store; by default the export covers the active project (--project-uuid, --project-name, $VIGOLIUM_PROJECT_UUID, the project use file, else the default project)")
+@@ -247,6 +250,7 @@ type exportQuery struct {
+ 	noURLDedup bool
+ 	search     string
+ 	severity   []string
++	verdicts   []string
+ 	limit      int
+ 	// projectUUID filters every table to one project; "" is the whole store.
+ 	projectUUID string
+@@ -271,11 +275,29 @@ func topExportQuery(projectUUID string) exportQuery {
+ 	if topExportSeverity != "" {
+ 		q.severity = strings.Split(strings.ToLower(topExportSeverity), ",")
+ 	}
++	q.verdicts = splitExportVerdicts(topExportVerdict)
+ 	// Validated by runExportCmd before any query; a bad value here bounds nothing.
+ 	q.from, q.to, _ = parseDateRangeFlags(topExportFrom, topExportTo, timeFilterFromLabel, timeFilterToLabel)
+ 	return q
+ }
+ 
++// splitExportVerdicts parses the comma-separated --verdict value into the
++// canonical lowercase lifecycle statuses. The flag's enum validation rejects
++// unknown values before a query runs; blanks and duplicates are dropped here.
++func splitExportVerdicts(raw string) []string {
++	var out []string
++	seen := make(map[string]bool)
++	for _, token := range strings.Split(raw, ",") {
++		v := strings.ToLower(strings.TrimSpace(token))
++		if v == "" || seen[v] {
++			continue
++		}
++		seen[v] = true
++		out = append(out, v)
++	}
++	return out
++}
++
+ // recordFilters are q's row filters for the HTTP-record query builder. They
+ // leave out q.severity, which on a records query would keep only records a
+ // finding of that severity links to; the fs export adds it on purpose.
+@@ -1039,8 +1061,9 @@ func printMultiExportSummary(formats []string, items []any, outputs []exportedFi
+ }
+ 
+ // exportFS writes the whole DB to a flat <base>-traffic/ + <base>-findings/
+-// filesystem tree (the `fs` format). Honors --search, --severity, --limit, and
+-// --omit-response; defaults the base to "vigolium" in the cwd when no -o is set.
++// filesystem tree (the `fs` format). Honors --search, --severity, --verdict,
++// --limit, and --omit-response; defaults the base to "vigolium" in the cwd
++// when no -o is set.
+ func (r *exportRun) exportFS(ctx context.Context, outputPath string) ([]exportedFile, error) {
+ 	db, err := r.openDB()
+ 	if err != nil {
+@@ -1050,6 +1073,7 @@ func (r *exportRun) exportFS(ctx context.Context, outputPath string) ([]exported
+ 	q := topExportQuery(r.projectUUID)
+ 	filters := q.recordFilters()
+ 	filters.Severity = q.severity
++	filters.Status = q.verdicts
+ 	stats, err := writeFSExport(ctx, db, filters, outputPath, fsExportOptions{omitResponse: q.omitResponse})
+ 	if err != nil {
+ 		return nil, err
+@@ -1349,6 +1373,9 @@ func streamFindings(ctx context.Context, db *database.DB, eq exportQuery, emitIt
+ 	if len(eq.severity) > 0 {
+ 		q = q.Where("LOWER(severity) IN (?)", bun.List(eq.severity))
+ 	}
++	if len(eq.verdicts) > 0 {
++		q = q.Where("status IN (?)", bun.List(eq.verdicts))
++	}
+ 	q = eq.limitQuery(eq.timeRange(q, "f.found_at"))
+ 	rows, err := q.Rows(ctx)
+ 	if err != nil {
+diff --git a/pkg/cli/export_bundle.go b/pkg/cli/export_bundle.go
+index a317c46e..faf5ae0f 100644
+--- a/pkg/cli/export_bundle.go
++++ b/pkg/cli/export_bundle.go
+@@ -49,6 +49,7 @@ type bundleFilters struct {
+ 	OmitResponse bool     `json:"omit_response,omitempty"`
+ 	Search       string   `json:"search,omitempty"`
+ 	Severity     string   `json:"severity,omitempty"`
++	Verdict      string   `json:"verdict,omitempty"`
+ 	Limit        int      `json:"limit,omitempty"`
+ }
+ 
+@@ -200,6 +201,7 @@ func writeBundleMembers(tw *tar.Writer, root string, items []any, meta output.HT
+ 			OmitResponse: topExportOmitResponse,
+ 			Search:       topExportSearch,
+ 			Severity:     topExportSeverity,
++			Verdict:      topExportVerdict,
+ 			Limit:        topExportLimit,
+ 		},
+ 	}
+diff --git a/pkg/cli/export_types_test.go b/pkg/cli/export_types_test.go
+index cc235e86..b726fd9a 100644
+--- a/pkg/cli/export_types_test.go
++++ b/pkg/cli/export_types_test.go
+@@ -279,3 +279,43 @@ func TestMixedExportStillLoadsRecords(t *testing.T) {
+ 	require.Positive(t, counts.byType["http_record"], "a mixed run lost its records: %v", counts.byType)
+ 	require.Positive(t, counts.byType["finding"])
+ }
++
++// --verdict narrows the findings stream to the named lifecycle statuses, so a
++// report exported after triage can leave out the findings marked false_positive.
++func TestExportHonoursVerdictFilter(t *testing.T) {
++	ctx := context.Background()
++	db := newExportTestDB(t)
++	repo := database.NewRepository(db)
++
++	statuses := map[string]string{
++		"confirmed": database.StatusConfirmed,
++		"triaged":   database.StatusTriaged,
++		"fp":        database.StatusFalsePositive,
++	}
++	for suffix := range statuses {
++		seedFindingAndRecord(t, db, database.DefaultProjectUUID, suffix)
++	}
++	findings, _, err := repo.ListFindings(ctx, database.QueryFilters{ProjectUUID: database.DefaultProjectUUID})
++	require.NoError(t, err)
++	require.Len(t, findings, len(statuses))
++	for _, f := range findings {
++		suffix := strings.TrimPrefix(f.FindingHash, "hash-")
++		require.NoError(t, repo.SetFindingStatus(ctx, database.DefaultProjectUUID, f.ID, statuses[suffix], "", "test"))
++	}
++
++	prev := topExportVerdict
++	t.Cleanup(func() { topExportVerdict = prev })
++	topExportVerdict = "confirmed,triaged"
++
++	items, err := queryExportData(ctx, db, topExportQuery(database.DefaultProjectUUID))
++	require.NoError(t, err)
++	var got []string
++	for _, item := range items {
++		env, ok := item.(exportEnvelope)
++		if !ok || env.Type != "finding" {
++			continue
++		}
++		got = append(got, env.Data.(*database.Finding).FindingHash)
++	}
++	require.ElementsMatch(t, []string{"hash-confirmed", "hash-triaged"}, got)
++}
+diff --git a/pkg/cli/fsexport.go b/pkg/cli/fsexport.go
+index 4d3d8194..c815a74c 100644
+--- a/pkg/cli/fsexport.go
++++ b/pkg/cli/fsexport.go
+@@ -219,6 +219,9 @@ func fsExportFindingsPass(
+ 		}
+ 		fq = fq.Where("LOWER(severity) IN (?)", bun.List(sevs))
+ 	}
++	if len(filters.Status) > 0 {
++		fq = fq.Where("status IN (?)", bun.List(filters.Status))
++	}
+ 	if term := fsSearchTerm(filters); term != "" {
+ 		p := database.LikeContains(term)
+ 		fq = fq.Where(database.WithLikeEscape(
+diff --git a/pkg/cli/fsexport_test.go b/pkg/cli/fsexport_test.go
+index 44c43a0c..c410a14d 100644
+--- a/pkg/cli/fsexport_test.go
++++ b/pkg/cli/fsexport_test.go
+@@ -220,6 +220,39 @@ func TestWriteFSExportUUIDBoundsFindings(t *testing.T) {
+ 	assert.True(t, os.IsNotExist(err), "an unlinked finding's host dir must not be created")
+ }
+ 
++// TestWriteFSExportVerdictFiltersFindings keeps the findings pass in sync with
++// the other export formats' --verdict filter.
++func TestWriteFSExportVerdictFiltersFindings(t *testing.T) {
++	ctx := context.Background()
++	db := newExportTestDB(t)
++	repo := database.NewRepository(db)
++
++	for _, suffix := range []string{"confirmed", "fp"} {
++		seedFindingAndRecord(t, db, database.DefaultProjectUUID, suffix)
++	}
++	findings, _, err := repo.ListFindings(ctx, database.QueryFilters{ProjectUUID: database.DefaultProjectUUID})
++	require.NoError(t, err)
++	for _, f := range findings {
++		status := database.StatusConfirmed
++		if strings.HasSuffix(f.FindingHash, "-fp") {
++			status = database.StatusFalsePositive
++		}
++		require.NoError(t, repo.SetFindingStatus(ctx, database.DefaultProjectUUID, f.ID, status, "", "test"))
++	}
++
++	base := filepath.Join(t.TempDir(), "out")
++	stats, err := writeFSExport(ctx, db,
++		database.QueryFilters{ProjectUUID: database.DefaultProjectUUID, Status: []string{database.StatusConfirmed}},
++		base, fsExportOptions{})
++	require.NoError(t, err)
++	require.Equal(t, 1, stats.Findings)
++
++	var findingsIndex []map[string]any
++	readJSON(t, filepath.Join(base+"-findings", "index.json"), &findingsIndex)
++	require.Len(t, findingsIndex, 1)
++	assert.Equal(t, "mod-confirmed", findingsIndex[0]["module"])
++}
++
+ // TestWriteFSExportOmitResponse drops the .resp.* files but keeps .req + index.
+ func TestWriteFSExportOmitResponse(t *testing.T) {
+ 	ctx := context.Background()
+diff --git a/scripts/README.md b/scripts/README.md
+index 4e5c005f..640eba4b 100644
+--- a/scripts/README.md
++++ b/scripts/README.md
+@@ -54,7 +54,7 @@ Things worth knowing before editing it:
+ - `agent.olium.max_tokens` is honored by the Anthropic transports only; an
+   OpenAI-compatible provider ignores it.
+ 
+-## check-findings.fish — independent re-check of existing findings
++## check-findings.sh — independent re-check of existing findings
+ 
+ Re-judges findings that are already in the project with a *different* model,
+ without re-running the scan. Each finding is triaged alone (`vigolium agent
+@@ -62,17 +62,19 @@ triage <id>`) from captured traffic, so a second opinion costs one agent run per
+ finding instead of a full scan.
+ 
+ ```bash
+-./check-findings.fish                       # dry-run: render one triage prompt
+-./check-findings.fish --run --models accounts/fireworks/models/glm-5p3,accounts/fireworks/models/ember-1
+-./check-findings.fish --run --ids 9904,9918 --min-severity medium --models <id>
+-./check-findings.fish --apply-consensus     # apply what every model agreed on
++./check-findings.sh                       # dry-run: render one triage prompt
++./check-findings.sh --run --models accounts/fireworks/models/glm-5p3,accounts/fireworks/models/ember-1
++./check-findings.sh --run --ids 9904,9918 --min-severity medium --models <id>
++./check-findings.sh --apply-consensus --models <id1>,<id2>  # apply what every model agreed on
+ ```
+ 
+-It refuses to check findings with the model that wrote them, skips checks that
+-already have a verdict (so re-runs are free), and ends with a verdict-per-model
+-table. `--apply-consensus` then batches the agreements into `vigolium finding
+-mark` calls: unanimous confirmations, unanimous false positives, and a list of
+-disagreements for a human.
++ It refuses to check findings with the model that wrote them, skips checks that
++ already have a verdict (so re-runs are free), and ends with a verdict-per-model
++ table. `--apply-consensus` then batches the agreements into `vigolium finding
++ mark` calls: unanimous confirmations, unanimous false positives, and a list of
++ disagreements for a human. It also prints the `vigolium export --only findings
++ --verdict confirmed,triaged …` command for the findings that survived the
++ re-check.
+ 
+ Discipline it enforces by construction: judging happens from captured traffic
+ (`--no-probe` default, `--no-write` default), so a check pass changes nothing
+diff --git a/scripts/check-findings.fish b/scripts/check-findings.fish
+deleted file mode 100755
+index 4ab456a2..00000000
+--- a/scripts/check-findings.fish
++++ /dev/null
+@@ -1,261 +0,0 @@
+-#!/usr/bin/env fish
+-# check-findings.fish — re-check existing findings with other models, one at a
+-# time, without re-running the scan. Run with --help for the full flag list.
+-
+-function usage
+-    set -l b (set_color blue); set -l d (set_color normal); set -l g (set_color brblack)
+-    echo "$b check-findings.fish $d— independently re-check findings with other models"
+-    echo
+-    echo "$b MODES $d"
+-    echo "   (no --run)              dry-run: render one triage prompt. No model call, no writes."
+-    echo "   --run                   check for real. Requires --models."
+-    echo
+-    echo "$b WHAT IT DOES $d"
+-    echo "   Lists the project's confirmed/triaged findings at or above --min-severity"
+-    echo "   and asks a model to judge each alone (vigolium agent triage): confirmed,"
+-    echo "   false_positive or inconclusive. Ends with a verdict-per-model table, and the"
+-    echo "   'vigolium finding mark' command for findings every model agreed on."
+-    echo
+-    echo "$b OPTIONS $d"
+-    echo "   --models A,B            model id(s), e.g. accounts/fireworks/models/glm-5p3"
+-    echo "                           required with --run; refuses the model that wrote the"
+-    echo "                           findings (deepseek-v4p1-flash)"
+-    echo "   --ids 9904,9918         check only these finding ids (default: all candidates)"
+-    echo "   --min-severity LEVEL    high (default) | critical | medium | low | info"
+-    echo "   --project UUID          default: the active project (~/.vigolium/active-project)"
+-    echo "   --duration D            10m (default). A bare number means minutes (20 = 20m);"
+-    echo "                           0 = no wall-clock limit (turn cap still applies)"
+-    echo "   --outdir DIR            finding-checks (default)"
+-    echo "   --only-operator         only findings from the operator agent (module_type=ai-agent)"
+-    echo "   --probe                 let the model re-probe the live target (may change demo"
+-    echo "                           state). Default is --no-probe: judge from captured traffic"
+-    echo "   --write                 let verdicts change the finding status. Default is"
+-    echo "                           --no-write: compare models without any status churn"
+-    echo "   --apply-consensus       after the table, apply the verdicts every model agreed on"
+-    echo "                           with one batched 'vigolium finding mark' per verdict;"
+-    echo "                           disagreements and inconclusives are listed for you"
+-    echo "   --by NAME               attribution for --apply-consensus (default independent-check)"
+-    echo "   -h, --help              this screen"
+-    echo
+-    echo "$b EXAMPLES $d"
+-    echo "   ./check-findings.fish"
+-    echo "   ./check-findings.fish --run --models accounts/fireworks/models/glm-5p3"
+-    echo "   ./check-findings.fish --run --ids 9904,9918,9905 --duration 0 --models m1,m2"
+-    echo "   ./check-findings.fish --run --only-operator --models m1 --probe --write"
+-    echo
+-    echo "$b OUTPUT $d"
+-    echo "   <outdir>/<model>/<id>.json   raw verdict document per check (resumable)"
+-    echo "   <outdir>/candidates.tsv      the list that was checked"
+-    echo
+-    echo "$b COST $d"
+-    echo "   every check gets its own agentic_scans row (mode=triage), but 0.5.3"
+-    echo "   leaves token_usage empty on those rows — read the run transcript:"
+-    echo "$g   jq -r '.message.usage? | select(.!=null) | [.input//0,.cacheRead//0,.output//0] | @tsv' \\"
+-    echo "$g     ~/.vigolium/agent-sessions/<run-uuid>/transcript-agent-triage-confirm.jsonl$d"
+-    echo "   sum the three columns over all rows; that reconciled with the provider"
+-    echo "   bill (GLM 5.3: ~\$0.40 per check, ~93% of the input cached)"
+-end
+-
+-argparse -n check-findings 'h/help' 'run' 'write' 'probe' 'apply-consensus' \
+-    'models=' 'ids=' 'min-severity=' 'project=' 'duration=' 'outdir=' 'only-operator' 'by=' \
+-    -- $argv
+-or begin
+-    usage
+-    exit 2
+-end
+-if set -q _flag_h; or set -q _flag_help
+-    usage
+-    exit 0
+-end
+-
+-set -l outdir $_flag_outdir
+-if test -z "$outdir"
+-    set outdir finding-checks
+-end
+-
+-# A bare number is minutes: `--duration 20` is what people type, and a Go
+-# duration without a unit does not parse at all.
+-set -l duration $_flag_duration
+-if test -z "$duration"
+-    set duration 10m
+-else if string match -qr '^[0-9]+$' -- $duration
+-    set duration {$duration}m
+-end
+-
+-set -l minsev $_flag_min_severity
+-test -z "$minsev"; and set minsev high
+-
+-set -l P $_flag_project
+-if test -z "$P"
+-    set P (string trim -- (cat ~/.vigolium/active-project 2>/dev/null))
+-end
+-if test -z "$P"
+-    echo "check-findings: no --project given and no active project" >&2
+-    exit 1
+-end
+-
+-set -l probe --no-probe
+-if set -q _flag_probe
+-    set probe
+-end
+-set -l write --no-write
+-if set -q _flag_write
+-    set write
+-end
+-
+-# Only a *non-empty* id list filters. An empty-but-set variable must not.
+-set -l ids
+-if set -q _flag_ids
+-    set ids (string split , -- (string join , $_flag_ids))
+-end
+-
+-mkdir -p $outdir
+-set -l manifest $outdir/candidates.tsv
+-set -l sel '.items[]'
+-if set -q _flag_only_operator
+-    set sel '.items[] | select(.module_type == "ai-agent")'
+-end
+-vigolium --project-uuid $P finding --min-severity $minsev --verdict confirmed,triaged -j \
+-    | jq -r "$sel | [.id, .severity, (.short // .module_id), .finding_hash, (.module_type // \"-\")] | @tsv" \
+-    > $manifest
+-or begin
+-    echo "check-findings: could not list findings for project $P" >&2
+-    exit 1
+-end
+-
+-set -l n (count (cat $manifest))
+-echo "project $P · $n candidate(s) at severity >= $minsev · outdir $outdir"
+-
+-if not set -q _flag_run; and not set -q _flag_apply_consensus
+-    set -l first (string split \t -- (head -n1 $manifest))
+-    echo "dry-run: rendering the triage prompt for #$first[1] ($first[2] $first[3])"
+-    vigolium --project-uuid $P agent triage $first[1] --dry-run
+-    echo
+-    echo "nothing was sent and nothing was written. --run --models <id,...> checks for real; --help lists the flags."
+-    exit 0
+-end
+-
+-if not set -q _flag_models
+-    echo "check-findings: --run needs --models, e.g. --models accounts/fireworks/models/glm-5p3 (see --help)" >&2
+-    exit 1
+-end
+-set -l models (string split , -- (string join , $_flag_models))
+-for m in $models
+-    if string match -q '*deepseek-v4p1-flash*' -- $m
+-        echo "check-findings: refusing to check findings with the model that wrote them ($m)" >&2
+-        exit 1
+-    end
+-end
+-
+-for m in $models
+-    set -l mname (string split , -- (string replace -a '/' ',' -- $m))[-1]
+-    set -l mdir $outdir/(string replace -a '/' '_' -- $m)
+-    mkdir -p $mdir
+-    echo "== $mname"
+-    set -l tocheck 0
+-    for line in (cat $manifest)
+-        set -l f (string split \t -- $line)
+-        set -l id $f[1]
+-        if test (count $ids) -gt 0; and not contains -- $id $ids
+-            continue
+-        end
+-        set -l out $mdir/$id.json
+-        if test -f $out; and jq -e '.items[0].verdict' $out >/dev/null 2>&1
+-            echo "   skip #$id (already checked)"
+-            continue
+-        end
+-        set tocheck (math $tocheck + 1)
+-        echo "   → #$id $f[2] $f[3]"
+-        vigolium --project-uuid $P agent triage $id \
+-            --provider openai-compatible --model $m \
+-            --max-duration $duration $probe $write -j > $out
+-        or echo "     ✖ check failed for #$id (see $out)"
+-    end
+-    if test $tocheck -eq 0
+-        echo "   nothing to check (all cached, or no id matched)"
+-    end
+-end
+-
+-echo
+-set -l confirmed_hashes
+-set -l fp_hashes
+-set -l open_items
+-printf '%-7s %-9s %-34s' id severity claim
+-for m in $models
+-    printf ' %-18s' (string split , -- (string replace -a '/' ',' -- $m))[-1]
+-end
+-echo
+-for line in (cat $manifest)
+-    set -l f (string split \t -- $line)
+-    if test (count $ids) -gt 0; and not contains -- $f[1] $ids
+-        continue
+-    end
+-    set -l verdicts
+-    for m in $models
+-        set -l mdir $outdir/(string replace -a '/' '_' -- $m)
+-        set -a verdicts (jq -r 'if .ok == false then "failed" else (.items[0].verdict // "no verdict") end' $mdir/$f[1].json 2>/dev/null; or echo not-run)
+-    end
+-    printf '%-7s %-9s %-34s' $f[1] $f[2] (string sub -l 32 -- $f[3])
+-    for v in $verdicts
+-        printf ' %-18s' $v
+-    end
+-    echo
+-    set -l uniq (printf '%s\n' $verdicts | sort -u)
+-    if test (count $uniq) -eq 1
+-        switch $uniq[1]
+-            case confirmed
+-                set -a confirmed_hashes $f[4]
+-            case false_positive
+-                set -a fp_hashes $f[4]
+-            case '*'
+-                set -a open_items "#$f[1] $f[2] → $uniq[1]"
+-        end
+-    else
+-        set -a open_items "#$f[1] $f[2] → "(string join / $verdicts)
+-    end
+-end
+-
+-set -l by independent-check
+-if set -q _flag_by
+-    set by (string join ' ' $_flag_by)
+-end
+-
+-echo
+-if test (count $confirmed_hashes) -eq 0; and test (count $fp_hashes) -eq 0; and test (count $open_items) -eq 0
+-    echo "no verdicts recorded yet — nothing to apply"
+-    exit 0
+-end
+-
+-set -l applyit 0
+-if set -q _flag_apply_consensus
+-    set applyit 1
+-end
+-
+-if test (count $confirmed_hashes) -gt 0
+-    set -l cmd vigolium --project-uuid $P finding mark $confirmed_hashes --as confirmed --by $by --note "independent check: every model agreed on confirmed"
+-    echo "unanimous confirmed — $(count $confirmed_hashes) finding(s):"
+-    echo "  "(string join ' ' -- (string escape -- $cmd))
+-    if test $applyit -eq 1
+-        $cmd; or echo "  ✖ mark failed"
+-    end
+-end
+-if test (count $fp_hashes) -gt 0
+-    set -l cmd vigolium --project-uuid $P finding mark $fp_hashes --as false_positive --by $by --note "independent check: every model agreed on false positive"
+-    echo "unanimous false positive — $(count $fp_hashes) finding(s):"
+-    echo "  "(string join ' ' -- (string escape -- $cmd))
+-    if test $applyit -eq 1
+-        $cmd; or echo "  ✖ mark failed"
+-    end
+-end
+-if test (count $open_items) -gt 0
+-    echo
+-    echo "needs a human look — $(count $open_items) finding(s) with no agreement"
+-    echo "  (re-run those ids with --probe, or check them with a second model):"
+-    for x in $open_items
+-        echo "    $x"
+-    end
+-end
+-if test "$apply_consensus" = no
+-    echo
+-    echo "add --apply-consensus to run the mark commands above"
+-end
+diff --git a/scripts/check-findings.sh b/scripts/check-findings.sh
+new file mode 100755
+index 00000000..69dd7aca
+--- /dev/null
++++ b/scripts/check-findings.sh
+@@ -0,0 +1,423 @@
++#!/usr/bin/env bash
++# check-findings.sh — re-check existing findings with other models, one at a
++# time, without re-running the scan. Run with --help for the full flag list.
++
++set -uo pipefail
++
++usage() {
++    local b='' d='' g=''
++    if [ -t 1 ]; then
++        b=$'\033[34m'
++        d=$'\033[0m'
++        g=$'\033[90m'
++    fi
++    echo "$b check-findings.sh $d— independently re-check findings with other models"
++    echo
++    echo "$b MODES $d"
++    echo "   (no --run)              dry-run: render one triage prompt. No model call, no writes."
++    echo "   --run                   check for real. Requires --models."
++    echo
++    echo "$b WHAT IT DOES $d"
++    echo "   Lists the project's confirmed/triaged findings at or above --min-severity"
++    echo "   and asks a model to judge each alone (vigolium agent triage): confirmed,"
++    echo "   false_positive or inconclusive. Ends with a verdict-per-model table, the"
++    echo "   'vigolium finding mark' command for findings every model agreed on, and"
++    echo "   the 'vigolium export' command for the findings that survived the re-check."
++    echo
++    echo "$b OPTIONS $d"
++    echo "   --models A,B            model id(s), e.g. accounts/fireworks/models/glm-5p3"
++    echo "                           required with --run; refuses the model that wrote the"
++    echo "                           findings (deepseek-v4p1-flash)"
++    echo "   --ids 9904,9918         check only these finding ids (default: all candidates)"
++    echo "   --min-severity LEVEL    high (default) | critical | medium | low | info"
++    echo "   --project UUID          default: the active project (~/.vigolium/active-project)"
++    echo "   --duration D            10m (default). A bare number means minutes (20 = 20m);"
++    echo "                           0 = no wall-clock limit (turn cap still applies)"
++    echo "   --outdir DIR            finding-checks (default)"
++    echo "   --only-operator         only findings from the operator agent (module_type=ai-agent)"
++    echo "   --probe                 let the model re-probe the live target (may change demo"
++    echo "                           state). Default is --no-probe: judge from captured traffic"
++    echo "   --write                 let verdicts change the finding status. Default is"
++    echo "                           --no-write: compare models without any status churn"
++    echo "   --apply-consensus       after the table, apply the verdicts every model agreed on"
++    echo "                           with one batched 'vigolium finding mark' per verdict;"
++    echo "                           disagreements and inconclusives are listed for you"
++    echo "   --by NAME               attribution for --apply-consensus (default independent-check)"
++    echo "   -h, --help              this screen"
++    echo
++    echo "$b EXAMPLES $d"
++    echo "   ./check-findings.sh"
++    echo "   ./check-findings.sh --run --models accounts/fireworks/models/glm-5p3"
++    echo "   ./check-findings.sh --run --ids 9904,9918,9905 --duration 0 --models m1,m2"
++    echo "   ./check-findings.sh --run --only-operator --models m1 --probe --write"
++    echo
++    echo "$b OUTPUT $d"
++    echo "   <outdir>/<model>/<id>.json   raw verdict document per check (resumable)"
++    echo "   <outdir>/candidates.tsv      the list that was checked"
++    echo
++    echo "$b COST $d"
++    echo "   every check gets its own agentic_scans row (mode=triage), but 0.5.3"
++    echo "   leaves token_usage empty on those rows — read the run transcript:"
++    echo "$g   jq -r '.message.usage? | select(.!=null) | [.input//0,.cacheRead//0,.output//0] | @tsv' \\"
++    echo "$g     ~/.vigolium/agent-sessions/<run-uuid>/transcript-agent-triage-confirm.jsonl$d"
++    echo "   sum the three columns over all rows; that reconciled with the provider"
++    echo "   bill (GLM 5.3: ~\$0.40 per check, ~93% of the input cached)"
++}
++
++print_cmd() {
++    local sep='' arg
++    printf '  '
++    for arg in "$@"; do
++        printf '%s%q' "$sep" "$arg"
++        sep=' '
++    done
++    printf '\n'
++}
++
++# Severity list for `export --severity` matching the script's --min-severity
++# threshold. Empty when the threshold is not recognised (the manifest command
++# already rejects that, so this only guards a future alias).
++export_severity_list() {
++    case ${1,,} in
++        c|cr*) echo critical ;;
++        h|hi*) echo critical,high ;;
++        m|me*) echo critical,high,medium ;;
++        l|lo*) echo critical,high,medium,low ;;
++        s|su*) echo critical,high,medium,low,suspect ;;
++        i|in*) echo critical,high,medium,low,suspect,info ;;
++        *) echo '' ;;
++    esac
++}
++
++# Split on commas, preserving empty fields.
++split_csv() {
++    local s=$1
++    CSV=()
++    while :; do
++        if [[ $s == *,* ]]; then
++            CSV+=("${s%%,*}")
++            s=${s#*,}
++        else
++            CSV+=("$s")
++            break
++        fi
++    done
++}
++
++# Split a TSV line, preserving empty fields.
++split_tsv() {
++    local s=$1
++    TSV=()
++    while [[ $s == *$'\t'* ]]; do
++        TSV+=("${s%%$'\t'*}")
++        s=${s#*$'\t'}
++    done
++    TSV+=("$s")
++}
++
++flag_help=0
++flag_run=0
++flag_write=0
++flag_probe=0
++flag_apply_consensus=0
++flag_only_operator=0
++flag_models=''
++flag_models_set=0
++flag_ids=''
++flag_ids_set=0
++flag_min_severity=''
++flag_project=''
++flag_duration=''
++flag_outdir=''
++flag_by=''
++flag_by_set=0
++
++while (( $# > 0 )); do
++    case $1 in
++        -h|--help) flag_help=1; shift ;;
++        --run) flag_run=1; shift ;;
++        --write) flag_write=1; shift ;;
++        --probe) flag_probe=1; shift ;;
++        --apply-consensus) flag_apply_consensus=1; shift ;;
++        --only-operator) flag_only_operator=1; shift ;;
++        --models|--ids|--min-severity|--project|--duration|--outdir|--by)
++            if (( $# < 2 )); then
++                echo "check-findings: option '$1' requires an argument" >&2
++                usage
++                exit 2
++            fi
++            key=$1
++            val=$2
++            shift 2
++            case $key in
++                --models) flag_models=$val; flag_models_set=1 ;;
++                --ids) flag_ids=$val; flag_ids_set=1 ;;
++                --min-severity) flag_min_severity=$val ;;
++                --project) flag_project=$val ;;
++                --duration) flag_duration=$val ;;
++                --outdir) flag_outdir=$val ;;
++                --by) flag_by=$val; flag_by_set=1 ;;
++            esac
++            ;;
++        --models=*) flag_models=${1#--models=}; flag_models_set=1; shift ;;
++        --ids=*) flag_ids=${1#--ids=}; flag_ids_set=1; shift ;;
++        --min-severity=*) flag_min_severity=${1#--min-severity=}; shift ;;
++        --project=*) flag_project=${1#--project=}; shift ;;
++        --duration=*) flag_duration=${1#--duration=}; shift ;;
++        --outdir=*) flag_outdir=${1#--outdir=}; shift ;;
++        --by=*) flag_by=${1#--by=}; flag_by_set=1; shift ;;
++        --) shift; break ;;
++        -*) echo "check-findings: unknown option '$1'" >&2; usage; exit 2 ;;
++        *) shift ;;
++    esac
++done
++
++if (( flag_help )); then
++    usage
++    exit 0
++fi
++
++outdir=${flag_outdir:-finding-checks}
++
++# A bare number is minutes: `--duration 20` is what people type, and a Go
++# duration without a unit does not parse at all.
++duration=${flag_duration:-10m}
++case $duration in
++    *[!0-9]*) ;;
++    *) duration="${duration}m" ;;
++esac
++
++minsev=${flag_min_severity:-high}
++
++P=${flag_project-}
++if [[ -z $P ]]; then
++    P=$(cat "${HOME:-}/.vigolium/active-project" 2>/dev/null)
++    P=${P#"${P%%[![:space:]]*}"}
++    P=${P%"${P##*[![:space:]]}"}
++fi
++if [[ -z $P ]]; then
++    echo "check-findings: no --project given and no active project" >&2
++    exit 1
++fi
++
++# Only a non-empty id list filters.
++ids=()
++if (( flag_ids_set )); then
++    split_csv "$flag_ids"
++    for x in "${CSV[@]}"; do
++        [[ -n $x ]] && ids+=("$x")
++    done
++fi
++
++mkdir -p "$outdir"
++manifest="$outdir/candidates.tsv"
++sel='.items[]'
++if (( flag_only_operator )); then
++    sel='.items[] | select(.module_type == "ai-agent")'
++fi
++
++if ! vigolium --project-uuid "$P" finding --min-severity "$minsev" --verdict confirmed,triaged -j \
++    | jq -r "$sel | [.id, .severity, (.short // .module_id), .finding_hash, (.module_type // \"-\")] | @tsv" \
++    > "$manifest"
++then
++    echo "check-findings: could not list findings for project $P" >&2
++    exit 1
++fi
++
++n=$(awk 'END { print NR }' "$manifest")
++echo "project $P · $n candidate(s) at severity >= $minsev · outdir $outdir"
++
++if (( ! flag_run && ! flag_apply_consensus )); then
++    first_line=''
++    IFS= read -r first_line < "$manifest" || true
++    split_tsv "$first_line"
++    first_id=${TSV[0]:-}
++    first_sev=${TSV[1]:-}
++    first_claim=${TSV[2]:-}
++    echo "dry-run: rendering the triage prompt for #$first_id ($first_sev $first_claim)"
++    vigolium --project-uuid "$P" agent triage "$first_id" --dry-run
++    echo
++    echo "nothing was sent and nothing was written. --run --models <id,...> checks for real; --help lists the flags."
++    exit 0
++fi
++
++if (( ! flag_models_set )); then
++    echo "check-findings: --run needs --models, e.g. --models accounts/fireworks/models/glm-5p3 (see --help)" >&2
++    exit 1
++fi
++split_csv "$flag_models"
++models=("${CSV[@]}")
++for m in "${models[@]}"; do
++    case $m in
++        *deepseek-v4p1-flash*)
++            echo "check-findings: refusing to check findings with the model that wrote them ($m)" >&2
++            exit 1
++            ;;
++    esac
++done
++
++for m in "${models[@]}"; do
++    mname=${m##*/}
++    mdir="$outdir/${m//\//_}"
++    mkdir -p "$mdir"
++    echo "== $mname"
++    tocheck=0
++    while IFS= read -r line || [[ -n $line ]]; do
++        split_tsv "$line"
++        id=${TSV[0]:-}
++        sev=${TSV[1]:-}
++        claim=${TSV[2]:-}
++        fhash=${TSV[3]:-}
++        if (( ${#ids[@]} > 0 )); then
++            found=0
++            for want in "${ids[@]}"; do
++                if [[ $id == "$want" ]]; then
++                    found=1
++                    break
++                fi
++            done
++            (( found )) || continue
++        fi
++        out="$mdir/$id.json"
++        if [[ -f $out ]] && jq -e '.items[0].verdict' "$out" >/dev/null 2>&1; then
++            echo "   skip #$id (already checked)"
++            continue
++        fi
++        tocheck=$((tocheck + 1))
++        echo "   → #$id $sev $claim"
++        triage_args=(--provider openai-compatible --model "$m" --max-duration "$duration")
++        if (( ! flag_probe )); then triage_args+=(--no-probe); fi
++        if (( ! flag_write )); then triage_args+=(--no-write); fi
++        if ! vigolium --project-uuid "$P" agent triage "$id" \
++            "${triage_args[@]}" -j > "$out"
++        then
++            echo "     ✖ check failed for #$id (see $out)"
++        fi
++    done < "$manifest"
++    if (( tocheck == 0 )); then
++        echo "   nothing to check (all cached, or no id matched)"
++    fi
++done
++
++echo
++confirmed_hashes=()
++fp_hashes=()
++open_items=()
++printf '%-7s %-9s %-34s' id severity claim
++for m in "${models[@]}"; do
++    printf ' %-18s' "${m##*/}"
++done
++printf '\n'
++while IFS= read -r line || [[ -n $line ]]; do
++    split_tsv "$line"
++    id=${TSV[0]:-}
++    sev=${TSV[1]:-}
++    claim=${TSV[2]:-}
++    fhash=${TSV[3]:-}
++    if (( ${#ids[@]} > 0 )); then
++        found=0
++        for want in "${ids[@]}"; do
++            if [[ $id == "$want" ]]; then
++                found=1
++                break
++            fi
++        done
++        (( found )) || continue
++    fi
++    verdicts=()
++    for m in "${models[@]}"; do
++        mdir="$outdir/${m//\//_}"
++        vfile="$mdir/$id.json"
++        if v=$(jq -r 'if .ok == false then "failed" else (.items[0].verdict // "no verdict") end' "$vfile" 2>/dev/null); then
++            verdicts+=("$v")
++        else
++            verdicts+=("not-run")
++        fi
++    done
++    printf '%-7s %-9s %-34s' "$id" "$sev" "${claim:0:32}"
++    for v in "${verdicts[@]}"; do
++        printf ' %-18s' "$v"
++    done
++    printf '\n'
++    if (( ${#verdicts[@]} == 0 )); then
++        continue
++    fi
++    uniq_verdicts=()
++    while IFS= read -r uv; do
++        uniq_verdicts+=("$uv")
++    done < <(printf '%s\n' "${verdicts[@]}" | sort -u)
++    if (( ${#uniq_verdicts[@]} == 1 )); then
++        case ${uniq_verdicts[0]} in
++            confirmed) confirmed_hashes+=("$fhash") ;;
++            false_positive) fp_hashes+=("$fhash") ;;
++            *) open_items+=("#$id $sev → ${uniq_verdicts[0]}") ;;
++        esac
++    else
++        joined=${verdicts[0]}
++        for ((i = 1; i < ${#verdicts[@]}; i++)); do
++            joined+="/${verdicts[i]}"
++        done
++        open_items+=("#$id $sev → $joined")
++    fi
++done < "$manifest"
++
++by=independent-check
++if (( flag_by_set )); then
++    by=$flag_by
++fi
++
++echo
++if (( ${#confirmed_hashes[@]} == 0 && ${#fp_hashes[@]} == 0 && ${#open_items[@]} == 0 )); then
++    echo "no verdicts recorded yet — nothing to apply"
++    exit 0
++fi
++
++if (( ${#confirmed_hashes[@]} > 0 )); then
++    cmd=(vigolium --project-uuid "$P" finding mark "${confirmed_hashes[@]}" --as confirmed --by "$by" --note "independent check: every model agreed on confirmed")
++    echo "unanimous confirmed — ${#confirmed_hashes[@]} finding(s):"
++    print_cmd "${cmd[@]}"
++    if (( flag_apply_consensus )); then
++        if ! "${cmd[@]}"; then
++            echo "  ✖ mark failed"
++        fi
++    fi
++fi
++if (( ${#fp_hashes[@]} > 0 )); then
++    cmd=(vigolium --project-uuid "$P" finding mark "${fp_hashes[@]}" --as false_positive --by "$by" --note "independent check: every model agreed on false positive")
++    echo "unanimous false positive — ${#fp_hashes[@]} finding(s):"
++    print_cmd "${cmd[@]}"
++    if (( flag_apply_consensus )); then
++        if ! "${cmd[@]}"; then
++            echo "  ✖ mark failed"
++        fi
++    fi
++fi
++if (( ${#open_items[@]} > 0 )); then
++    echo
++    echo "needs a human look — ${#open_items[@]} finding(s) with no agreement"
++    echo "  (re-run those ids with --probe, or check them with a second model):"
++    for x in "${open_items[@]}"; do
++        echo "    $x"
++    done
++fi
++if (( ! flag_apply_consensus )); then
++    echo
++    echo "add --apply-consensus to run the mark commands above"
++fi
++
++# The next step after triage: export the findings that survived it. The
++# --verdict filter keeps the unanimous false positives out of the report, and
++# --severity mirrors the threshold this run checked at.
++export_sevs=$(export_severity_list "$minsev")
++export_cmd=(vigolium --project-uuid "$P" export --only findings --verdict confirmed,triaged)
++if [[ -n $export_sevs ]]; then
++    export_cmd+=(--severity "$export_sevs")
++fi
++export_cmd+=(--format html,markdown -o vigolium-report)
++echo
++if (( flag_apply_consensus )); then
++    echo "export the surviving findings (confirmed/triaged; consensus false positives excluded):"
++else
++    echo "after applying consensus, export the surviving findings (confirmed/triaged; false positives excluded):"
++fi
++print_cmd "${export_cmd[@]}"
+-- 
+2.98.0
+

@@ -1,7 +1,7 @@
 From 3d591161bd61e0bf8a058f0d1eb0c4dd65c05011 Mon Sep 17 00:00:00 2001
 From: Wolfram Huesken <woh@m18.io>
 Date: Tue, 24 Nov 2026 16:54:49 +0100
-Subject: [PATCH 17/20] feat(agent): make history compaction budget
+Subject: [PATCH 17/23] feat(agent): make history compaction budget
  configurable
 
 - Expose agent.olium.max_history_bytes across olium, shared agent sessions, and CLI/server autopilot; forks inherit the budget.
@@ -252,5 +252,5 @@ index 3460017f..a8927277 100644
  # long turn with a large context, and a call that hits it dies mid-run.
  agent.olium.call_timeout_sec="3600"
 -- 
-2.56.1
+2.98.0
 

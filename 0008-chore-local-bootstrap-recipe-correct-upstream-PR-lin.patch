@@ -1,7 +1,7 @@
 From cef304542baa0c3efda3fd910dad5d4b52dbba84 Mon Sep 17 00:00:00 2001
 From: Wolfram Huesken <woh@m18.io>
 Date: Fri, 16 Oct 2026 18:47:59 +0200
-Subject: [PATCH 08/20] chore(local): bootstrap recipe, correct upstream PR
+Subject: [PATCH 08/23] chore(local): bootstrap recipe, correct upstream PR
  link
 
 ---
@@ -51,5 +51,5 @@ index fbac540e..3dbcd6d2 100644
 +    @echo "open the PR against upstream (not your fork's default branch):"
 +    @echo "  https://github.com/{{upstream_repo}}/compare/main...{{fork_repo}}:{{name}}?expand=1"
 -- 
-2.56.1
+2.98.0
 

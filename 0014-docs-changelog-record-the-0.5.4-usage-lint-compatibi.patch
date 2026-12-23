@@ -1,7 +1,7 @@
 From a02103c130b368687b39bd7deee4b97dbb4e0c01 Mon Sep 17 00:00:00 2001
 From: Wolfram Huesken <woh@m18.io>
 Date: Sun, 18 Oct 2026 21:17:24 +0200
-Subject: [PATCH 14/20] docs(changelog): record the 0.5.4 usage-lint
+Subject: [PATCH 14/23] docs(changelog): record the 0.5.4 usage-lint
  compatibility fix
 
 ---
@@ -21,5 +21,5 @@ index 3d58c96d..094bd3e9 100644
  - Autopilot triage wrote its verdicts scoped to the run's own UUID, so findings imported by a child audit run stayed `draft` — unreachable by `vigolium finding --verdict confirmed,triaged` and absent from reports. The same scope also never matched rows stored without any run UUID (pre-scan and passive findings), so their verdicts were dropped silently while the rows kept the scanner's status. The write-back now spans the run, its child runs, and unattributed rows — rows owned by a *different* run are still left alone.
  - `findings.json` / `dismissed.json` were a model obligation: when the operator did not write them the run warned "artifact missing" even though the findings were in the database. They are now synthesized from the DB once verify-before-promote and triage have finished, so the artifact reflects the run's judged findings; operator-authored files still win.
 -- 
-2.56.1
+2.98.0
 

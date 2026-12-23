@@ -1,7 +1,7 @@
 From 05a67cc8d46004e5ad75282bd560abf6c8a68e24 Mon Sep 17 00:00:00 2001
 From: Wolfram Huesken <woh@m18.io>
 Date: Mon, 23 Nov 2026 15:03:30 +0100
-Subject: [PATCH 16/20] Added release creation for GitHub
+Subject: [PATCH 16/23] Added release creation for GitHub
 
 ---
  justfile | 124 +++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -157,5 +157,5 @@ index ad2ae576..a446f192 100644
  pr-branch name commit: _clean
      git co -b {{name}} {{upstream}}/main
 -- 
-2.56.1
+2.98.0
 

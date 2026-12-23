@@ -1,7 +1,7 @@
 From a0a6b302950df9376b9ab281b838f6a65d4a26bb Mon Sep 17 00:00:00 2001
 From: Wolfram Huesken <woh@m18.io>
 Date: Wed, 25 Nov 2026 23:04:34 +0100
-Subject: [PATCH 19/20] fix(agent): bound post-scan triage context
+Subject: [PATCH 19/23] fix(agent): bound post-scan triage context
 
 Classify stored findings in fresh, tool-free batches capped at 25
 findings and 48 KiB of encoded summaries. Keep full evidence in the
@@ -519,5 +519,5 @@ index 58767720..9d25fda8 100644
  			AgenticScanUUID: parentAgenticScanUUID,
  			SessionDir:      sessionDir,
 -- 
-2.56.1
+2.98.0
 

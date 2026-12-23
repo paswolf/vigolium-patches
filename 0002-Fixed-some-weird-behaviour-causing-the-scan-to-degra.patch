@@ -1,7 +1,7 @@
 From 0fe9ad868477799268b2a30f6748b8fd676a8b1c Mon Sep 17 00:00:00 2001
 From: Wolfram Huesken <woh@m18.io>
 Date: Wed, 14 Oct 2026 08:47:33 +0200
-Subject: [PATCH 02/20] Fixed some weird behaviour causing the scan to degrade
+Subject: [PATCH 02/23] Fixed some weird behaviour causing the scan to degrade
 
 ---
  docs/agentic-scan/autopilot.md                |  60 +++++
@@ -2146,5 +2146,5 @@ index 91ed810e..df6ed915 100644
  		Triage:                req.Triage,
  		SessionsDir:           h.settings.Agent.EffectiveSessionsDir(),
 -- 
-2.56.1
+2.98.0
 

@@ -1,7 +1,7 @@
 From 572bc124751608112b9caf7b9fb80bf86ca9586a Mon Sep 17 00:00:00 2001
 From: Wolfram Huesken <woh@m18.io>
 Date: Sun, 18 Oct 2026 21:17:04 +0200
-Subject: [PATCH 13/20] fix(cli): wrap the burp-bridge project-resolution error
+Subject: [PATCH 13/23] fix(cli): wrap the burp-bridge project-resolution error
  as a usage error
 
 ---
@@ -22,5 +22,5 @@ index 224b00e1..50f44957 100644
  		fmt.Fprintf(os.Stderr, "%s Importing live bridge traffic from %s ...\n",
  			terminal.InfoSymbol(), terminal.Cyan(validated))
 -- 
-2.56.1
+2.98.0
 

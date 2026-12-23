@@ -1,7 +1,7 @@
 From 514f79c85013745ba582b1591955e4e6b6570452 Mon Sep 17 00:00:00 2001
 From: Wolfram Huesken <woh@m18.io>
 Date: Wed, 25 Nov 2026 00:11:33 +0100
-Subject: [PATCH 18/20] Made adjustment for local models with smaller context
+Subject: [PATCH 18/23] Made adjustment for local models with smaller context
  window
 
 ---
@@ -22,5 +22,5 @@ index a8927277..702199f7 100644
  # Vanilla 600. Deadline for a single model call. Ten minutes is not enough for a
  # long turn with a large context, and a call that hits it dies mid-run.
 -- 
-2.56.1
+2.98.0
 

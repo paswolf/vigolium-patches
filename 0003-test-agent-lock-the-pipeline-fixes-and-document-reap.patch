@@ -1,7 +1,7 @@
 From 0434f1240b1e85b8a48da6d442c8f2870d40b2f6 Mon Sep 17 00:00:00 2001
 From: Wolfram Huesken <woh@m18.io>
 Date: Wed, 14 Oct 2026 11:17:31 +0200
-Subject: [PATCH 03/20] test(agent): lock the pipeline fixes and document
+Subject: [PATCH 03/23] test(agent): lock the pipeline fixes and document
  reapplying them
 
 ---
@@ -354,5 +354,5 @@ index 00000000..34232a60
 +	require.Contains(t, stderr, "no-such-project")
 +}
 -- 
-2.56.1
+2.98.0
 
